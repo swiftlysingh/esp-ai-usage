@@ -1,8 +1,8 @@
 # Desk stands for the round screen
 
 For the **Waveshare ESP32-S3-Touch-LCD-1.46 with cover glass** (SKU 29565, 44.8 mm glass).
-Both designs hold the board in a round holder built from Waveshare's 3D model. The
-glass rests on the rim and stands 1 mm proud of it, fully exposed.
+Both designs hold the board in a holder built from Waveshare's 3D model, with the
+glass fully exposed.
 
 ## One-piece stand (`stand.py`)
 
@@ -10,6 +10,13 @@ glass rests on the rim and stands 1 mm proud of it, fully exposed.
 
 One print, no supports. A slim stem and two legs, leaning the screen back 20°.
 
+![head-on](preview/stand-headon-front.png)
+
+- Head-on you see only the glass. The holder is a ring 0.3 mm inside the glass edge,
+  and the glass rests on its front face. At the bottom, the board itself (USB port and
+  the display's flex tab) sticks out up to 1.8 mm past the glass, so a small chin
+  covers it and runs into the stem. That chin reaches 2.8 mm past the glass edge
+  where it meets the stem.
 - The board drops into the holder from the front.
 - The USB-C plug goes into a slot under the screen **from behind** and pushes up into
   the port. The slot's front wall stops the plug, and the plug stops the board, so the
@@ -21,12 +28,13 @@ One print, no supports. A slim stem and two legs, leaning the screen back 20°.
 |---|---|---|
 | `out/stand.stl` | as exported: standing on its legs | no supports; a 5 mm brim helps, since it's tall on small feet |
 
-PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 20 cm³. Size 74 × 49 mm on the
+PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 11 cm³. Size 74 × 49 mm on the
 desk, screen top 82 mm up.
 
-Printing upright puts the round pocket on its side. Behind the glass, the top of the
-pocket gets a 45° roof with a 16 mm bridge on top. It's hidden behind the glass, so
-some sag there doesn't matter (there's 0.5 mm of room).
+Printing upright puts the round pocket on its side. Instead of a roof, the ring is
+open across the top (90°, hidden behind the glass), and everything under the ring
+slopes into the stem at 45°. The only overhangs left are the tops of the two button
+pinholes.
 
 The plug's rigid part can be up to 27 mm long and 13 × 7.5 mm across. The slot is
 34.6 mm long, so the plug can line up under the port before you push it in.
@@ -39,11 +47,12 @@ Assembly:
 To take the board out, pull the plug down and out of the slot first. Pinholes in the
 back reach the PWR and BOOT buttons.
 
-The glass seat prints on a near-vertical wall, so print once and check the fit. If the
-glass is too tight or loose, change `GLASS_CLEAR` (0.20 mm) in `case.py`; both stands
-use it.
+The ring is 1.3 mm thick at its thinnest, so the glass gets a 1.3 mm ledge. The board
+is centered by its body in the pocket: if it's too tight or loose, change `CLEAR`
+(0.30 mm) in `case.py`; both stands use it. To move the ring further inside the glass
+edge, lower `R_OUT` in `stand.py` (the run fails if the ledge drops under 1 mm).
 
-It weighs about 40 g with the board, so a hard sideways swipe on the screen can tip
+It weighs about 33 g with the board, so a hard sideways swipe on the screen can tip
 it over (it tips at about 22° sideways). The pages change on their own, so you rarely need
 to swipe; a dab of Blu Tack under each leg tip stops it moving.
 
@@ -104,6 +113,7 @@ cad/.venv/bin/python cad/render.py preview/desk --rotate-x -90 \
 Renders of the one-piece stand: `cad/.venv/bin/python cad/render.py preview/stand
 --rotate-x -90 --mesh out/stand.stl:#f0a640 --mesh out/stand-board.stl:#5b9bff
 --mesh out/stand-plug.stl:#444444 --views iso-left,front,iso-back,side,section-x`.
+For the head-on view, use `--rotate-x -70 --views front` (90° minus the tilt).
 
 The pocket comes from Waveshare's STEP model (`ref/`): the board is sliced every
 0.1 mm and each layer of the pocket is the board outline at or below that height plus

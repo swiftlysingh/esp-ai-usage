@@ -2,18 +2,20 @@
 
 Prints in one go, standing on its two legs, with no supports and no screws.
 
-  - The board drops into the round holder from the front. The glass rests on the
-    rim and stands 1 mm proud of it, fully exposed.
+  - Seen head-on you only see the glass: the holder is a ring just inside the glass
+    edge, and the glass rests on its front face. The one exception is the bottom,
+    where the board itself (USB port and the display's flex tab) sticks out up to
+    1.8 mm past the glass. A small chin covers that and runs into the stem.
+  - The board drops into the holder from the front.
   - The USB-C plug goes into a slot under the holder from behind and pushes up
     into the port. The slot's front wall stops the plug, and the plug stops the
     board, so the board can't come out the front while it's plugged in.
   - The slot is open at the back, so the cable leaves behind the stem and runs
     back along the desk between the legs.
 
-Printing upright puts the round pocket on its side, so the top of the pocket gets
-a hidden 45-degree roof with a short bridge on top. It sits behind the glass: the
-board is about 20 mm in radius there and the glass 22.4 mm, so a ledge for the
-glass is left all the way round. The stem flares into the holder at about 55 degrees.
+Printing upright puts the round pocket on its side. Rather than roof it over, the
+ring is left open across the top (hidden behind the glass). Below, the ring and chin
+flare into the stem at 45 degrees.
 
 Frames: the board frame from case.py (+Z out of the display, +Y up, USB at -Y).
 The output is in the desk frame, which is also the print orientation: Z up, legs
@@ -32,12 +34,13 @@ import numpy as np
 import shapely
 import trimesh
 from manifold3d import Manifold
+from shapely.affinity import translate
 from shapely.ops import unary_union
 
 import case
 from case import (BACK_Z, BOARD_SLICES, BUTTON_HOLE, BUTTONS, CAVITY_BOTTOM, GLASS_BOTTOM,
-                  GLASS_CLEAR, GLASS_R, OUT, OUTER_R, RIM_Z, SLICE_STEP, TOP_CHAMFER, USB_FACE_Y,
-                  USB_Z, box, cyl, polys_of, pocket_bands, slab, to_trimesh)
+                  GLASS_R, OUT, SLICE_STEP, USB_FACE_Y, USB_Z, box, cyl, polys_of, pocket_bands,
+                  slab, to_trimesh)
 
 # --- parameters (mm, degrees) -------------------------------------------------
 TILT_DEG = 20.0                 # screen leans back this much on the desk
@@ -51,11 +54,16 @@ STEM_Z0 = USB_Z - PLUG_H / 2 - 0.7          # back edge of the side walls
 STEM_Z1 = USB_Z + PLUG_H / 2 + FRONT_WALL   # front face of the stem
 SLOT_END_Y = USB_FACE_Y - PLUG_LEN - PLUG_TRAVEL
 FOOT_Y = SLOT_END_Y - 6.0       # board-frame Y where the stem's front face meets the desk
-FLARE_Y = -OUTER_R - 7.0        # the holder blends into the stem down to here (55 deg flare)
 STEM_ROUND = 1.5                # radius on the stem's long edges
 
-ROOF_GAP = 0.5                  # flat top of the hidden roof, above the board (room for sag)
-MIN_LEDGE = 0.6                 # the glass must keep at least this much ledge under it
+R_OUT = GLASS_R - 0.3           # holder radius: 0.3 mm inside the glass edge, so it's hidden
+Z_FRONT = GLASS_BOTTOM - 0.05   # front face of the holder; the glass rests on it
+CHIN_WALL = 1.2                 # wall around the parts of the board that stick out past the glass
+OPEN_TOP = 45.0                 # the ring is open this many degrees either side of 12 o'clock
+FLARE_DEG = 45.0                # slope of everything that hangs under the holder (the limit
+                                # at a 20 deg tilt is about 41 deg)
+BLEND = 6.0                     # the holder's depth narrows to the stem's over this length
+MIN_LEDGE = 1.0                 # the glass must keep at least this much ledge under it
 
 LEG_SPLAY = 30.0                # each leg, out from straight back
 LEG_LEN = 50.0
@@ -68,36 +76,66 @@ PRINT_DENSITY = 0.75            # g/cm3: PLA at roughly 60% solid (walls + infil
 TYPICAL_PLUG = (12.2, 6.5)      # used for the plug clearance check
 
 
-# --- pocket with a print-friendly roof -------------------------------------------
-def roofed(g):
-    """Outline plus a 45-degree roof capped just above it, so the top of the cavity
-    prints upright without support. Only the part above the tangent points is added."""
-    pts = np.array([c for p in polys_of(g) for c in p.exterior.coords])
-    right, left = pts[:, 1] + pts[:, 0], pts[:, 1] - pts[:, 0]
-    cr, cl = right.max(), left.max()
-    y_tangent = min(pts[right.argmax(), 1], pts[left.argmax(), 1])
-    apex = ((cr - cl) / 2, (cr + cl) / 2)
-    hull = shapely.MultiPoint([tuple(p) for p in pts] + [apex]).convex_hull
-    keep = shapely.box(-100, y_tangent, 100, pts[:, 1].max() + ROOF_GAP)
-    return unary_union([g, hull.intersection(keep)])
+# --- holder outline (board plane) --------------------------------------------------
+def column(y0: float, y1: float):
+    """The stem's footprint in the board plane."""
+    return shapely.box(-STEM_W / 2, y0, STEM_W / 2, y1)
 
 
-def stand_pocket(board: trimesh.Trimesh) -> Manifold:
-    glass_limit = GLASS_R + GLASS_CLEAR - MIN_LEDGE
-    out = Manifold()
-    worst = 0.0
-    for z0, z1, g in pocket_bands(board):
-        if z0 < GLASS_BOTTOM - SLICE_STEP:  # behind the glass: add the roof
-            g = roofed(g)
-            upper = g.intersection(shapely.box(-100, 0, 100, 100))
-            r = max(math.hypot(x, y) for p in polys_of(upper) for x, y in p.exterior.coords)
-            worst = max(worst, r)
-        out += slab(g, z0, z1)
-    ledge = GLASS_R + GLASS_CLEAR - worst
-    print(f"roof: widest point {worst:.2f} mm from center, glass ledge left {ledge:.2f} mm")
-    if worst > glass_limit:
-        raise SystemExit(f"roof leaves only {ledge:.2f} mm of ledge under the glass (want {MIN_LEDGE})")
-    return out
+def supported(s, slope_deg: float = FLARE_DEG, depth: float = 20.0, step: float = 0.2):
+    """Smallest superset of a 2D shape whose underside prints without support (up is
+    +Y): a point stays only if the row under it, `step` lower, reaches at least
+    step / tan(slope) past it on both sides. Assumes each row of the shape is one piece."""
+    drop = math.tan(math.radians(slope_deg))
+    parts = [s]
+    for t in np.arange(step, depth + step / 2, step):
+        row = s.intersection(translate(s, t)).intersection(translate(s, -t))
+        if row.is_empty:
+            break
+        parts.append(translate(row, 0, -t * drop))
+    # fill the tiny steps between the shifted copies
+    return unary_union(parts).buffer(0.3, quad_segs=8).buffer(-0.3, quad_segs=8)
+
+
+def holder_outline(behind) -> tuple[object, float]:
+    """Outline of the holder seen head-on, and the height where it narrows to the stem.
+    A disc just inside the glass, a wall around the board where it sticks out past
+    that, and the stem, filled in underneath so it all prints. `behind` is the pocket
+    outline behind the glass."""
+    shape = unary_union([shapely.Point(0, 0).buffer(R_OUT, quad_segs=64),
+                         behind.buffer(CHIN_WALL, quad_segs=8),
+                         column(-60, 0)])
+    out = supported(shape)
+    extra = [p for p in polys_of(out.difference(column(-100, 0).buffer(0.05))) if p.area > 0.01]
+    y_low = min(p.bounds[1] for p in extra)
+    return out.intersection(shapely.box(-100, y_low, 100, 100)), y_low
+
+
+def open_top():
+    """Wedge over 12 o'clock: the ring is left open here, so there's no ceiling to print."""
+    a = math.radians(OPEN_TOP)
+    return shapely.Polygon([(0, 0), (60 * math.sin(a), 60 * math.cos(a)),
+                            (-60 * math.sin(a), 60 * math.cos(a))])
+
+
+def report_outline(outline, behind) -> None:
+    glass = shapely.Point(0, 0).buffer(GLASS_R, quad_segs=128)
+    beside = outline.difference(glass).difference(column(-100, 0))
+    pts = np.array([c for p in polys_of(outline) for c in p.exterior.coords])
+    past = np.hypot(pts[:, 0], pts[:, 1]) - GLASS_R
+    chin = outline.difference(glass.buffer(0.2))
+    x0, _, x1, _ = chin.bounds
+    print(f"head-on: outside the glass only the chin and stem, {x1 - x0:.1f} mm wide 0.2 mm below the glass, "
+          f"up to {past.max():.1f} mm past its edge ({beside.area:.0f} mm2 beside the stem)")
+    # ledge under the glass, away from the chin and the open top
+    ring = shapely.Point(0, 0).buffer(R_OUT, quad_segs=64).difference(open_top())
+    ring = ring.difference(shapely.box(-100, -100, 100, -12))
+    inner = max(math.hypot(x, y) for p in polys_of(behind.intersection(ring))
+                for x, y in p.exterior.coords)
+    ledge = R_OUT - inner
+    print(f"glass ledge: at least {ledge:.2f} mm wide (ring {R_OUT:.2f} mm radius)")
+    if ledge < MIN_LEDGE:
+        raise SystemExit(f"ledge under the glass is only {ledge:.2f} mm (want {MIN_LEDGE})")
 
 
 # --- body in the board frame ------------------------------------------------------
@@ -110,13 +148,21 @@ def stem_piece(y0: float, y1: float) -> Manifold:
 
 
 def body_board_frame(board: trimesh.Trimesh) -> Manifold:
-    puck = (cyl(OUTER_R, BACK_Z, RIM_Z - TOP_CHAMFER)
-            + cyl(OUTER_R, RIM_Z - TOP_CHAMFER, RIM_Z, r_top=OUTER_R - TOP_CHAMFER))
-    neck = stem_piece(FLARE_Y - 0.1, FLARE_Y)
-    body = Manifold.batch_hull([puck, neck])
-    body += stem_piece(FOOT_Y - 25, FLARE_Y)
+    bands = pocket_bands(board)
+    behind = unary_union([g for z0, _, g in bands if z0 < Z_FRONT])
+    outline, y_low = holder_outline(behind)
+    report_outline(outline, behind)
 
-    cut = stand_pocket(board)
+    body = slab(outline, BACK_Z, Z_FRONT)
+    # below the holder the stem is thinner (front to back): taper over BLEND
+    body += Manifold.batch_hull([slab(column(y_low, y_low + 0.1), BACK_Z, Z_FRONT),
+                                 stem_piece(y_low - BLEND - 0.1, y_low - BLEND)])
+    body += stem_piece(FOOT_Y - 25, y_low - BLEND)
+
+    cut = Manifold()
+    for z0, z1, g in bands:
+        cut += slab(g, z0, z1)
+    cut += slab(open_top(), CAVITY_BOTTOM, Z_FRONT + 1)
     # plug slot: from just inside the port all the way down and out the bottom
     cut += box(-PLUG_W / 2, PLUG_W / 2, FOOT_Y - 40, USB_FACE_Y + 1.2,
                USB_Z - PLUG_H / 2, USB_Z + PLUG_H / 2)
@@ -248,7 +294,7 @@ def main() -> int:
 
     bridges, sloped = overhang_report(mesh)
     print(f"downward faces steeper than 47 deg: {bridges + sloped:.0f} mm2 "
-          "(expected: ~190 mm2 hidden roof top, ~20 mm2 glass lip, pinhole edges)")
+          "(expected: ~30 mm2, the tops of the two button pinholes)")
     stability(mesh, to_trimesh(board_vol))
     return 0 if clash < 0.01 and plug_in < 0.01 and plug_out < 0.01 else 1
 
