@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.esp-ai-usage.helper</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__PYTHON__</string>
+		<string>__SCRIPT__</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>__HELPER__</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<!-- If it ever crashes, wait a minute before starting it again. -->
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+	<!-- Low CPU and disk priority: it only wakes once a second to check the port. -->
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/esp-ai-usage-helper.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/esp-ai-usage-helper.log</string>
+</dict>
+</plist>

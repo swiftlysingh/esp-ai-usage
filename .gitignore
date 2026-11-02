@@ -1,0 +1,23 @@
+# Full-flash backups are 16 MB; keep them out of git
+backups/*.bin
+
+# ESP-IDF build output
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local hardware verification reports
+artifacts/
+
+# Simulator build output and renders
+sim/build/
+sim/out*/
+
+# Board model posed for renders; case.py regenerates it (9 MB)
+cad/out/board-desk.stl

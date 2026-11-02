@@ -1,0 +1,8 @@
+{
+  "status_code": 429,
+  "header": {
+    "Retry-After": ["120"],
+    "Content-Type": ["application/json"]
+  },
+  "body": "{\"error\":\"rate_limited\"}"
+}

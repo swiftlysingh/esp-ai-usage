@@ -1,0 +1,7 @@
+{
+  "status_code": 401,
+  "header": {
+    "Content-Type": ["application/json"]
+  },
+  "body": "{\"error\":\"unauthorized\"}"
+}

@@ -1,0 +1,53 @@
+# Desk stand for the round screen
+
+For the **Waveshare ESP32-S3-Touch-LCD-1.46 with cover glass** (SKU 29565, 44.8 mm glass).
+The board drops into a holder from the front. The glass rests on the rim and stands
+1 mm proud of it, fully exposed. A straight USB-C cable plugs in from below through
+the neck, and the holder sits in a hollow base that leans the screen back 15°.
+
+![desk](preview/desk-iso.png)
+
+## Print
+
+| File | Orientation | Notes |
+|---|---|---|
+| `out/holder.stl` | as exported (back on the bed, glass pocket up) | no supports |
+| `out/base.stl` | as exported (upside down, top plate on the bed) | no supports |
+
+PLA or PETG, 0.2 mm layers, 3 walls, 20% infill. Print the holder first and check the
+fit before printing the base. Total about 38 cm³ of plastic.
+
+If the glass is too tight or loose, change `GLASS_CLEAR` (default 0.20 mm) in
+`case.py`. For the rest of the board, `CLEAR` (0.30 mm).
+
+## Hardware
+
+- Optional: 3 × M2×8 screws from the back into the board's standoffs. Without them the
+  board stays put by its snug fit and the backward lean.
+- A USB-C cable with a **straight** plug whose rigid part is at most 27 mm long and
+  13 × 7.5 mm across (most cables). Change `PLUG_W`, `PLUG_H` and `NECK_END_Y` for
+  a bigger plug.
+
+## Assembly
+
+1. Drop the board into the holder, glass up. Add the screws from the back if using them.
+2. From underneath the base, push the USB-C plug up through the socket.
+3. Feed the plug into the tip of the neck and push it all the way into the board's port.
+4. Slide the neck into the base socket until the tip rests on the stop inside.
+5. Lay the cable into the notch at the back of the base.
+
+Pinholes in the back of the holder reach the PWR and BOOT buttons.
+
+## Regenerate
+
+```sh
+cad/.venv/bin/python cad/case.py     # writes out/*.stl and checks the fit
+cad/.venv/bin/python cad/render.py preview/desk --rotate-x -90 \
+    --mesh out/holder-desk.stl:#f0a640 --mesh out/base-desk.stl:#c98a3a \
+    --mesh out/board-desk.stl:#5b9bff --views iso,side,section-x
+```
+
+The pocket comes from Waveshare's STEP model (`ref/`): the board is sliced every
+0.1 mm and each layer of the pocket is the board outline at or below that height plus
+clearance, so the board drops straight in. `case.py` fails if the case and the board
+model overlap, or if slicing loses a major part.

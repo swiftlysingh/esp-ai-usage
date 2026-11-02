@@ -1,0 +1,6 @@
+dependencies:
+  idf: ">=5.5"
+  espressif/esp_lcd_spd2010: "*"
+  espressif/esp_lcd_touch_spd2010: ">=2.1.0"
+  espressif/esp_lvgl_port: "^2.9.0"
+  lvgl/lvgl: "^9.6.0"

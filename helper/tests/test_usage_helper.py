@@ -1,0 +1,780 @@
+import http.server
+import io
+import json
+import sys
+import threading
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import usage_helper as uh
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+NOW = datetime(2026, 11, 1, 20, 0, tzinfo=timezone.utc).timestamp()
+
+
+def load(name):
+    return json.loads((FIXTURES / name).read_text())
+
+
+def args(**overrides):
+    values = {
+        "fake": False,
+        "dry_run": True,
+        "once": True,
+        "port": None,
+        "base_url": "http://127.0.0.1:8317",
+        "quota_interval": 300,
+        "send_interval": 60,
+        "verbose": False,
+    }
+    values.update(overrides)
+    return uh.argparse.Namespace(**values)
+
+
+def wrapped(body, status=200, header=None):
+    return {"status_code": status, "header": header or {}, "body": json.dumps(body)}
+
+
+_NO_QUEUE = object()
+
+
+class Scripted:
+    def __init__(self, credentials, queue=_NO_QUEUE, responses=None):
+        self.credentials = credentials
+        self.queue = [] if queue is _NO_QUEUE else queue
+        self.responses = {} if responses is None else responses
+        self.cred_calls = 0
+        self.queue_calls = 0
+        self.api_calls = []
+
+    def get_credentials(self):
+        self.cred_calls += 1
+        if isinstance(self.credentials, Exception):
+            raise self.credentials
+        return self.credentials
+
+    def usage_queue(self, count=100):
+        self.queue_calls += 1
+        self.last_count = count
+        if isinstance(self.queue, Exception):
+            raise self.queue
+        return self.queue
+
+    def api_call(self, auth_index, method, url, header):
+        self.api_calls.append(
+            {"auth_index": auth_index, "method": method, "url": url, "header": dict(header)}
+        )
+        result = self.responses[auth_index]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+class Clock:
+    def __init__(self, start=1_000_000.0):
+        self.t = start
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, dt):
+        self.t += dt
+
+
+class FakePort:
+    def __init__(self, chunks=None, fail_write=False):
+        self.writes = []
+        self.chunks = list(chunks or [])
+        self.closed = False
+        self.fail_write = fail_write
+
+    def write(self, data):
+        if self.fail_write:
+            raise uh.PortError("unplugged")
+        self.writes.append(data)
+
+    def read(self, _n):
+        if self.chunks:
+            return self.chunks.pop(0)
+        return b""
+
+    def close(self):
+        self.closed = True
+
+
+class UsageHelperTests(unittest.TestCase):
+    def test_a_fake_does_not_touch_keychain_or_import_serial(self):
+        self.assertNotIn("serial", sys.modules)
+        buf = io.StringIO()
+        with patch("usage_helper.subprocess.run", side_effect=AssertionError("keychain")):
+            with patch("sys.stdout", buf):
+                code = uh.main(["--fake", "--dry-run", "--once"])
+        self.assertEqual(code, 0)
+        line = buf.getvalue()
+        self.assertTrue(line.endswith("\n"))
+        self.assertNotIn(" ", line)
+        payload = json.loads(line)
+        self.assertEqual(payload["v"], 1)
+        self.assertEqual([item["p"] for item in payload["accounts"]], ["claude", "claude", "codex"])
+        self.assertEqual([item["label"] for item in payload["accounts"]], ["personal", "work", "main"])
+        self.assertTrue(payload["accounts"][1]["last"])
+        for item in payload["accounts"]:
+            self.assertGreater(item["h5"]["reset"], payload["now"])
+            self.assertGreater(item["wk"]["reset"], payload["now"])
+            self.assertGreaterEqual(item["h5"]["left"], 0)
+            self.assertLessEqual(item["h5"]["left"], 100)
+
+    def test_fake_numbers_drift(self):
+        first = uh.fake_accounts(1_700_000_000)
+        second = uh.fake_accounts(1_700_000_030)
+        self.assertEqual(len(first), 3)
+        self.assertNotEqual(first["c0ffee01work0001"].h5.left, second["c0ffee01work0001"].h5.left)
+
+    def test_credentials_fixture_statuses(self):
+        accounts = uh.accounts_from_credentials(load("credentials.json"), NOW)
+        by_id = {item.auth_index: item for item in accounts}
+        self.assertEqual(
+            set(by_id),
+            {
+                "aaaa1111claudework",
+                "bbbb2222claudecold",
+                "dddd4444codexmain0",
+                "eeee5555codexsignin",
+                "abcd7777codexerror",
+            },
+        )
+        self.assertEqual(by_id["aaaa1111claudework"].label, "work")
+        self.assertEqual(by_id["aaaa1111claudework"].cred_status, "ok")
+        cool = by_id["bbbb2222claudecold"]
+        self.assertEqual(cool.label, "cool.person")
+        self.assertEqual(cool.cred_status, "cooldown")
+        self.assertEqual(cool.cred_retry, int(uh.parse_time("2026-11-02T03:00:00Z")))
+        self.assertEqual(by_id["dddd4444codexmain0"].chatgpt_account_id, "acct_123")
+        self.assertEqual(by_id["eeee5555codexsignin"].cred_status, "signin")
+        self.assertEqual(by_id["eeee5555codexsignin"].label, "reauth-user")
+        self.assertEqual(by_id["abcd7777codexerror"].provider, "codex")
+        self.assertEqual(by_id["abcd7777codexerror"].cred_status, "error")
+
+        self.assertEqual(uh.credential_status({"status": "error"}, NOW), ("ok", None))
+        past = {"unavailable": True, "next_retry_after": "2020-01-01T00:00:00Z"}
+        self.assertEqual(uh.credential_status(past, NOW), ("ok", None))
+        self.assertEqual(uh.make_label({"label": "personal-account-name"}), "personal-acc")
+        self.assertEqual(uh.make_label({"email": "a.b@example.com"}), "a.b")
+
+    def test_claude_fixture(self):
+        body = load("claude_usage.json")
+        h5, wk = uh.parse_claude_usage(body)
+        self.assertEqual(h5.left, 73)
+        self.assertEqual(h5.reset, int(uh.parse_time("2026-11-02T01:00:00Z")))
+        self.assertEqual(wk.left, 55)
+        self.assertEqual(wk.reset, int(uh.parse_time("2026-11-08T00:00:00Z")))
+
+        body["seven_day"]["utilization"] = 140
+        body["five_hour"] = None
+        h5, wk = uh.parse_claude_usage(body)
+        self.assertIsNone(h5)
+        self.assertEqual(wk.left, 0)
+
+        code, parsed, _header = uh._unwrap_body(load("api_call_200.json"))
+        self.assertEqual(code, 200)
+        h5, wk = uh.parse_claude_usage(parsed)
+        self.assertEqual(h5.left, 73)
+        self.assertIsNone(h5.reset)
+        self.assertIsNone(wk)
+
+    def test_codex_fixtures_and_window_length(self):
+        h5, wk = uh.parse_codex_usage(load("codex_usage.json"))
+        self.assertEqual((h5.left, h5.reset), (88, 1793586000))
+        self.assertEqual((wk.left, wk.reset), (41, 1794100000))
+
+        h5, wk = uh.parse_codex_usage(load("codex_usage_weekly_primary.json"))
+        self.assertEqual((h5.left, h5.reset), (88, 1793586000))
+        self.assertEqual((wk.left, wk.reset), (40, 1794000000))
+
+        exactly = {
+            "rate_limit": {
+                "primary_window": {"used_percent": 10, "limit_window_seconds": 6 * 3600, "reset_at": 50},
+                "secondary_window": {"used_percent": 20, "limit_window_seconds": 6 * 3600 + 1, "reset_at": 50},
+            }
+        }
+        h5, wk = uh.parse_codex_usage(exactly)
+        self.assertEqual(h5.left, 90)
+        self.assertIsNone(wk)
+
+        week = {
+            "rate_limit": {
+                "primary_window": {"used_percent": 10, "limit_window_seconds": 6 * 86400, "reset_at": 50},
+                "secondary_window": {"used_percent": 20, "limit_window_seconds": 6 * 86400 - 1, "reset_at": 50},
+            }
+        }
+        h5, wk = uh.parse_codex_usage(week)
+        self.assertIsNone(h5)
+        self.assertEqual(wk.left, 90)
+
+    def test_retry_after_and_backoff_cap(self):
+        header = load("api_call_429.json")["header"]
+        self.assertEqual(uh.retry_after_seconds(header, NOW), 120)
+        later = uh.retry_after_seconds({"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}, 0)
+        self.assertIsNotNone(later)
+
+        account = uh.Account("abcdef0123456789", "claude", "work", delay=300)
+        account.h5 = uh.Window(70, 123)
+        helper = uh.Helper(args(), client=Scripted({"files": []}), clock=lambda: NOW)
+        helper._backoff(account, NOW, 5000)
+        self.assertEqual(account.delay, 5000)
+        self.assertEqual(account.h5.left, 70)
+        helper._backoff(account, NOW, None)
+        self.assertEqual(account.delay, uh.MAX_BACKOFF)
+        helper._backoff(account, NOW, 10)
+        self.assertEqual(account.delay, uh.MAX_BACKOFF)
+
+    def test_render_sort_omit_cap(self):
+        accounts = [
+            uh.Account("zzzzzzzzcodex", "codex", "aaa", cred_status="cooldown", cred_retry=111, h5=uh.Window(88, None)),
+            uh.Account("yyyyyyyyclaude", "claude", "zzz", cred_status="ok", wk=uh.Window(40, 222)),
+        ]
+        line = uh.render_line(accounts, NOW, False, "yyyyyyyyclaude")
+        self.assertLessEqual(len(line.encode()), 2000)
+        self.assertTrue(line.endswith("\n"))
+        self.assertNotIn(" ", line)
+        payload = json.loads(line)
+        self.assertEqual([item["p"] for item in payload["accounts"]], ["claude", "codex"])
+        claude, codex = payload["accounts"]
+        self.assertEqual(claude["id"], "yyyyyyyy")
+        self.assertNotIn("h5", claude)
+        self.assertEqual(claude["wk"], {"left": 40, "reset": 222})
+        self.assertTrue(claude["last"])
+        self.assertNotIn("reset", codex["h5"])
+        self.assertNotIn("wk", codex)
+        self.assertEqual(codex["st"], "cooldown")
+        self.assertEqual(codex["retry"], 111)
+        self.assertNotIn("last", codex)
+
+        many = [
+            uh.Account(
+                f"{index:08d}xxxxxxxx",
+                "claude",
+                f"m{index:02d}",
+                h5=uh.Window(50, 1_793_590_000),
+                wk=uh.Window(50, 1_794_000_000),
+            )
+            for index in range(30)
+        ]
+        capped = uh.render_line(many, NOW, False, None)
+        self.assertLessEqual(len(capped.encode()), 2000)
+        labels = [item["label"] for item in json.loads(capped)["accounts"]]
+        self.assertEqual(labels, sorted(labels))
+        self.assertNotIn("m29", labels)
+        self.assertIn("m00", labels)
+
+    def test_integration_cycle(self):
+        credentials = load("credentials.json")
+        queue = [
+            {
+                "timestamp": "2026-11-01T11:00:00Z",
+                "auth_index": "dddd4444codexmain0",
+                "api_key": "sk-older-do-not-log",
+            },
+            {
+                "timestamp": "2026-11-01T11:30:00Z",
+                "auth_index": "aaaa1111claudework",
+                "api_key": "sk-newer-do-not-log",
+            },
+            {"auth_index": "abcd7777codexerror"},
+        ]
+        client = Scripted(
+            credentials,
+            queue,
+            {
+                "aaaa1111claudework": wrapped(load("claude_usage.json")),
+                "bbbb2222claudecold": load("api_call_429.json"),
+                "dddd4444codexmain0": wrapped(load("codex_usage_weekly_primary.json")),
+                "eeee5555codexsignin": load("api_call_401.json"),
+                "abcd7777codexerror": wrapped(load("codex_usage.json")),
+            },
+        )
+        buf = io.StringIO()
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW, stdout=buf)
+        with self.assertLogs("esp-ai-usage", level="DEBUG") as logs:
+            helper.run()
+        text = "\n".join(logs.output)
+        self.assertNotIn("sk-", text)
+        self.assertNotIn("$TOKEN$", text)
+        self.assertNotIn("example.com", text)
+        self.assertNotIn("utilization", text)
+        self.assertNotIn("rate_limited", text)
+
+        self.assertEqual(client.cred_calls, 1)
+        self.assertEqual(client.queue_calls, 1)
+        self.assertEqual(client.last_count, 100)
+        self.assertEqual(
+            {call["auth_index"] for call in client.api_calls},
+            set(client.responses),
+        )
+        by_index = {call["auth_index"]: call for call in client.api_calls}
+        self.assertEqual(by_index["aaaa1111claudework"]["url"], uh.CLAUDE_USAGE_URL)
+        self.assertEqual(by_index["aaaa1111claudework"]["header"]["anthropic-beta"], "oauth-2025-04-20")
+        self.assertEqual(by_index["aaaa1111claudework"]["header"]["User-Agent"], uh.CLAUDE_USER_AGENT)
+        self.assertEqual(by_index["aaaa1111claudework"]["header"]["Authorization"], "Bearer $TOKEN$")
+        self.assertNotIn("ChatGPT-Account-Id", by_index["abcd7777codexerror"]["header"])
+        self.assertEqual(by_index["dddd4444codexmain0"]["url"], uh.CODEX_USAGE_URL)
+        self.assertEqual(by_index["dddd4444codexmain0"]["header"]["ChatGPT-Account-Id"], "acct_123")
+        self.assertEqual(by_index["dddd4444codexmain0"]["header"]["User-Agent"], uh.CODEX_USER_AGENT)
+
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(
+            [(item["id"], item["label"], item["st"]) for item in payload["accounts"]],
+            [
+                ("bbbb2222", "cool.person", "cooldown"),
+                ("aaaa1111", "work", "ok"),
+                ("abcd7777", "broken", "error"),
+                ("dddd4444", "main", "ok"),
+                ("eeee5555", "reauth-user", "signin"),
+            ],
+        )
+        cool, work, broken, main, reauth = payload["accounts"]
+        self.assertEqual(cool["retry"], int(uh.parse_time("2026-11-02T03:00:00Z")))
+        self.assertNotIn("h5", cool)
+        self.assertNotIn("wk", cool)
+        self.assertEqual(work["h5"]["left"], 73)
+        self.assertEqual(work["wk"]["left"], 55)
+        self.assertTrue(work["last"])
+        self.assertNotIn("last", main)
+        self.assertEqual(main["h5"]["left"], 88)
+        self.assertEqual(main["wk"]["left"], 40)
+        self.assertEqual(broken["h5"]["left"], 88)
+        self.assertEqual(broken["wk"]["left"], 41)
+        self.assertNotIn("h5", reauth)
+        self.assertEqual(helper.accounts["bbbb2222claudecold"].delay, 600)
+        self.assertIsNone(helper.accounts["bbbb2222claudecold"].fetched_at)
+
+    def test_backoff_keeps_numbers_and_honors_retry_after(self):
+        account_id = "aaaa1111claudework"
+        credentials = {"files": [load("credentials.json")["files"][0]]}
+        client = Scripted(credentials, [], {account_id: wrapped(load("claude_usage.json"))})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        left = helper.accounts[account_id].h5.left
+        fetched = helper.accounts[account_id].fetched_at
+
+        retry = json.loads(json.dumps(load("api_call_429.json")))
+        retry["header"] = {"Retry-After": ["5000"]}
+        client.responses[account_id] = retry
+        client.api_calls.clear()
+        helper.refresh_quotas(NOW + 300)
+        account = helper.accounts[account_id]
+        self.assertEqual(account.h5.left, left)
+        self.assertEqual(account.fetched_at, fetched)
+        self.assertEqual(account.delay, 5000)
+        self.assertEqual(account.cred_status, "ok")
+        self.assertEqual(len(client.api_calls), 1)
+
+        client.api_calls.clear()
+        helper.refresh_quotas(NOW + 600)
+        self.assertEqual(client.api_calls, [])
+
+    def test_upstream_401_marks_signin_and_keeps_numbers(self):
+        account_id = "aaaa1111claudework"
+        credentials = {"files": [load("credentials.json")["files"][0]]}
+        client = Scripted(credentials, [], {account_id: wrapped(load("claude_usage.json"))})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        denied = load("api_call_401.json")
+        denied["status_code"] = 403
+        client.responses[account_id] = denied
+        helper.refresh_quotas(NOW + 300)
+        account = helper.accounts[account_id]
+        self.assertTrue(account.upstream_signin)
+        self.assertEqual(account.h5.left, 73)
+        line = json.loads(helper.render(NOW + 300))
+        self.assertEqual(line["accounts"][0]["st"], "signin")
+        self.assertEqual(line["accounts"][0]["h5"]["left"], 73)
+
+    def test_management_401_locks_for_30_minutes_and_logs_once(self):
+        client = Scripted(uh.ManagementAuthError(401))
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.accounts["aaaa1111claudework"] = uh.Account("aaaa1111claudework", "claude", "work")
+        with self.assertLogs("esp-ai-usage", level="ERROR") as logs:
+            helper.refresh_quotas(NOW)
+            helper.refresh_quotas(NOW + 10)
+            helper.poll_queue(NOW + 10)
+        self.assertEqual(client.cred_calls, 1)
+        self.assertEqual(client.queue_calls, 0)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("30 minutes", logs.output[0])
+        self.assertNotIn("Invalid", logs.output[0])
+        line = json.loads(helper.render(NOW + 10))
+        self.assertEqual(line["accounts"][0]["st"], "error")
+
+        helper.refresh_quotas(NOW + uh.AUTH_LOCK)
+        self.assertEqual(client.cred_calls, 2)
+
+    def test_credentials_network_error_keeps_accounts(self):
+        client = Scripted({"files": []})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.accounts["aaaa1111claudework"] = uh.Account(
+            "aaaa1111claudework", "claude", "work", h5=uh.Window(10, 20)
+        )
+        client.credentials = uh.NetworkError("down")
+        helper.refresh_quotas(NOW)
+        self.assertEqual(helper.accounts["aaaa1111claudework"].h5.left, 10)
+        self.assertFalse(helper.locked(NOW))
+
+    def test_network_error_on_quota_backs_off_one_account(self):
+        files = load("credentials.json")["files"]
+        keep = [files[0], files[3]]
+        client = Scripted(
+            {"files": keep},
+            [],
+            {
+                "aaaa1111claudework": uh.NetworkError("down"),
+                "dddd4444codexmain0": wrapped(load("codex_usage.json")),
+            },
+        )
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        self.assertEqual(len(client.api_calls), 2)
+        self.assertIsNone(helper.accounts["aaaa1111claudework"].h5)
+        self.assertEqual(helper.accounts["aaaa1111claudework"].delay, 600)
+        self.assertEqual(helper.accounts["dddd4444codexmain0"].h5.left, 88)
+        self.assertFalse(helper.locked(NOW))
+
+    def test_queue_disabled_is_ignored_and_last_used_sticks(self):
+        self.assertEqual(
+            uh.newest_auth_index(
+                [
+                    {"timestamp": "2026-11-01T11:00:00Z", "auth_index": "dddd4444codexmain0"},
+                    {"timestamp": 1_794_000_000, "auth_index": "aaaa1111claudework"},
+                    {"auth_index": "no-time"},
+                ]
+            ),
+            "aaaa1111claudework",
+        )
+        client = Scripted({"files": []}, queue=None)
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.last_auth_index = "aaaa1111claudework"
+        with self.assertLogs("esp-ai-usage", level="INFO") as logs:
+            helper.poll_queue(NOW)
+            helper.poll_queue(NOW + 1)
+        self.assertEqual(helper.last_auth_index, "aaaa1111claudework")
+        self.assertEqual(sum("disabled" in line for line in logs.output), 1)
+
+    def test_stale_after_15_minutes(self):
+        account = uh.Account("aaaa1111claudework", "claude", "work", fetched_at=NOW - uh.STALE_AFTER)
+        self.assertEqual(uh.effective_status(account, NOW, False)[0], "ok")
+        account.fetched_at = NOW - uh.STALE_AFTER - 1
+        self.assertEqual(uh.effective_status(account, NOW, False)[0], "stale")
+        account.cred_status = "cooldown"
+        account.cred_retry = 123
+        self.assertEqual(uh.effective_status(account, NOW, False), ("cooldown", 123))
+        fresh = uh.Account("aaaa1111claudework", "claude", "work")
+        self.assertEqual(uh.effective_status(fresh, NOW, False)[0], "ok")
+        line = json.loads(uh.render_line([fresh], NOW, False, None))
+        self.assertNotIn("h5", line["accounts"][0])
+        self.assertNotIn("wk", line["accounts"][0])
+
+    def test_management_client_auth_and_wrappers(self):
+        body = (FIXTURES / "management_401.json").read_bytes()
+        calls = {"n": 0}
+
+        def deny(method, path, headers, data):
+            calls["n"] += 1
+            self.assertIn("Bearer test-key", headers.get("Authorization", ""))
+            return 401, body
+
+        client = uh.ManagementClient("http://127.0.0.1:8317/", "test-key", send=deny)
+        self.assertEqual(client.timeout, 20)
+        with self.assertRaises(uh.ManagementAuthError) as caught:
+            client.get_credentials()
+        self.assertEqual(caught.exception.status, 401)
+        self.assertNotIn(b"Invalid management key".decode(), str(caught.exception))
+        self.assertEqual(calls["n"], 1)
+
+        client = uh.ManagementClient("http://127.0.0.1:8317", "test-key", send=lambda *a: (403, body))
+        with self.assertRaises(uh.ManagementAuthError) as caught:
+            client.get_credentials()
+        self.assertEqual(caught.exception.status, 403)
+
+        missing = lambda *a: (404, b'{"error":"disabled"}')
+        client = uh.ManagementClient("http://127.0.0.1:8317", "test-key", send=missing)
+        self.assertIsNone(client.usage_queue(100))
+        with self.assertRaises(uh.ManagementError) as caught:
+            client.get_credentials()
+        self.assertNotIsInstance(caught.exception, uh.ManagementAuthError)
+
+        seen = {}
+
+        def ok(method, path, headers, data):
+            seen["method"] = method
+            seen["path"] = path
+            seen["body"] = json.loads(data.decode())
+            seen["authorization"] = headers["Authorization"]
+            return 200, b'{"status_code":200,"header":{},"body":"{}"}'
+
+        client = uh.ManagementClient("http://127.0.0.1:8317/", "test-key", send=ok)
+        client.api_call("idx", "GET", uh.CLAUDE_USAGE_URL, uh.claude_headers())
+        self.assertEqual(seen["method"], "POST")
+        self.assertEqual(seen["path"], "/v8/management/requests/api-call")
+        self.assertEqual(
+            seen["body"],
+            {
+                "auth_index": "idx",
+                "method": "GET",
+                "url": uh.CLAUDE_USAGE_URL,
+                "header": uh.claude_headers(),
+            },
+        )
+        self.assertEqual(seen["authorization"], "Bearer test-key")
+        self.assertNotIn("test-key", json.dumps(seen["body"]))
+
+        def boom(*_a):
+            raise TimeoutError("timed out")
+
+        client = uh.ManagementClient("http://127.0.0.1:8317", "test-key", send=boom)
+        with self.assertRaises(uh.NetworkError):
+            client.get_credentials()
+
+    def test_http_sender_against_a_local_server(self):
+        seen = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen["path"] = self.path
+                seen["auth"] = self.headers.get("Authorization")
+                status = 200 if self.path.endswith("/credentials") else 401
+                payload = b'{"files":[]}' if status == 200 else b'{"error":"bad key"}'
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_a):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}/"
+            client = uh.ManagementClient(base, "test-key", timeout=5)
+            self.assertEqual(client.get_credentials(), {"files": []})
+            self.assertEqual(seen["path"], "/v8/management/credentials")
+            self.assertEqual(seen["auth"], "Bearer test-key")
+            with self.assertRaises(uh.ManagementAuthError):
+                client.usage_queue(5)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        # Nothing listens on the old port now: a refused connection is a network error.
+        dead = uh.ManagementClient(f"http://127.0.0.1:{server.server_port}", "k", timeout=2)
+        with self.assertRaises(uh.NetworkError):
+            dead.get_credentials()
+
+        with self.assertRaises(SystemExit):
+            uh.http_sender("https://example.com", 5)
+
+    def test_serial_open_keeps_dtr_and_rts_low(self):
+        class SerialError(Exception):
+            pass
+
+        class Serial:
+            def __init__(self):
+                object.__setattr__(self, "events", [])
+
+            def __setattr__(self, name, value):
+                self.events.append((name, value))
+                object.__setattr__(self, name, value)
+
+            def open(self):
+                self.events.append(("open", None))
+
+        serial_cls = Serial
+
+        class Mod:
+            Serial = serial_cls
+            SerialException = SerialError
+
+        port = uh.open_serial("/dev/cu.fake", Mod)
+        names = [name for name, _value in port.events]
+        self.assertLess(names.index("dtr"), names.index("open"))
+        self.assertLess(names.index("rts"), names.index("open"))
+        self.assertIn(("dtr", False), port.events)
+        self.assertIn(("rts", False), port.events)
+        self.assertIn(("baudrate", 115200), port.events)
+        self.assertIn(("timeout", 0), port.events)
+        self.assertIn(("write_timeout", 2), port.events)
+
+        class Closed(Serial):
+            def open(self):
+                raise SerialError("busy")
+
+        closed_cls = Closed
+
+        class BadMod:
+            Serial = closed_cls
+            SerialException = SerialError
+
+        with self.assertRaises(uh.PortError):
+            uh.open_serial("/dev/cu.fake", BadMod)
+
+    def test_find_port_by_vid(self):
+        class Info:
+            def __init__(self, vid, device):
+                self.vid = vid
+                self.device = device
+
+        found = uh.find_espressif_port(
+            lambda: [Info(None, "/dev/cu.other"), Info(0x303A, "/dev/cu.usbmodem123"), Info(0x303A, "/dev/cu.second")]
+        )
+        self.assertEqual(found, "/dev/cu.usbmodem123")
+        self.assertIsNone(uh.find_espressif_port(lambda: [Info(0x1234, "/dev/cu.nope")]))
+
+    def test_pump_hello_ignores_rom_text(self):
+        class Port:
+            def __init__(self, chunks):
+                self.chunks = list(chunks)
+
+            def read(self, _n):
+                if self.chunks:
+                    return self.chunks.pop(0)
+                return b""
+
+        buf = bytearray()
+        self.assertFalse(uh.pump_hello(Port([b'{"hel']), buf))
+        self.assertTrue(uh.pump_hello(Port([b'lo":1,"fw":"0.1.0"}\n']), buf))
+        self.assertEqual(buf, bytearray())
+        self.assertFalse(uh.pump_hello(Port([b"ESP-ROM:esp32s3\r\n{not json}\n"]), bytearray()))
+        self.assertFalse(uh.pump_hello(Port([b'{"fw":"0.1.0"}\n']), bytearray()))
+
+    def test_serial_hello_retry_and_given_port(self):
+        port = FakePort([b'{"hello":1,"fw":"0.1.0"}\n'])
+        opened = []
+
+        def opener(path):
+            opened.append(path)
+            return port
+
+        def finder():
+            raise AssertionError("finder should not run when --port is set")
+
+        helper = uh.Helper(
+            args(fake=True, dry_run=False, once=True, port="/dev/cu.given"),
+            clock=lambda: NOW,
+            opener=opener,
+            port_finder=finder,
+        )
+        helper.run()
+        self.assertEqual(opened, ["/dev/cu.given"])
+        self.assertEqual(len(port.writes), 2)
+        self.assertTrue(port.writes[0].endswith(b"\n"))
+        self.assertTrue(port.closed)
+        payload = json.loads(port.writes[0])
+        self.assertEqual(len(payload["accounts"]), 3)
+
+        rom = FakePort([b"ESP-ROM:esp32s3\n"])
+        helper = uh.Helper(
+            args(fake=True, dry_run=False, once=True, port="/dev/cu.given"),
+            clock=lambda: NOW,
+            opener=lambda _path: rom,
+            port_finder=finder,
+        )
+        helper.run()
+        self.assertEqual(len(rom.writes), 1)
+
+        def watch(max_ticks):
+            clock = Clock()
+            attempts = {"n": 0}
+            live = FakePort()
+
+            def flaky(_path):
+                attempts["n"] += 1
+                if attempts["n"] == 1:
+                    raise uh.PortError("missing")
+                return live
+
+            helper = uh.Helper(
+                args(fake=True, dry_run=False, once=False, port="/dev/cu.given"),
+                clock=clock,
+                sleep=clock.sleep,
+                opener=flaky,
+                port_finder=finder,
+            )
+            helper.run(max_ticks=max_ticks)
+            return attempts["n"], live.writes
+
+        # The first open fails; the retry comes SERIAL_RETRY seconds later.
+        early, early_writes = watch(int(uh.SERIAL_RETRY / uh.TICK) - 1)
+        self.assertEqual(early, 1)
+        self.assertEqual(early_writes, [])
+        later, later_writes = watch(int(uh.SERIAL_RETRY / uh.TICK) + 3)
+        self.assertEqual(later, 2)
+        self.assertGreaterEqual(len(later_writes), 1)
+
+    def test_unplugged_screen_logs_once_and_reconnects(self):
+        clock = Clock()
+        state = {"present": False}
+        live = FakePort()
+
+        def finder():
+            return "/dev/cu.usbmodem1" if state["present"] else None
+
+        helper = uh.Helper(
+            args(fake=True, dry_run=False, once=False),
+            clock=clock,
+            sleep=clock.sleep,
+            opener=lambda _path: live,
+            port_finder=finder,
+        )
+        with self.assertLogs("esp-ai-usage", level="INFO") as logs:
+            helper.run(max_ticks=600)  # ten minutes unplugged
+            state["present"] = True
+            helper.run(max_ticks=10)
+        text = "\n".join(logs.output)
+        self.assertEqual(text.count("no screen on USB"), 1)
+        self.assertEqual(text.count("serial connected"), 1)
+        self.assertGreaterEqual(len(live.writes), 1)
+
+    def test_waits_for_proxy_before_sending(self):
+        clock = Clock()
+        client = Scripted(uh.NetworkError("refused"))
+        port = FakePort()
+        helper = uh.Helper(
+            args(dry_run=False, once=False),
+            client=client,
+            clock=clock,
+            sleep=clock.sleep,
+            opener=lambda _path: port,
+            port_finder=lambda: "/dev/cu.usbmodem1",
+        )
+        helper.run(max_ticks=25)
+        self.assertEqual(port.writes, [])
+        self.assertGreaterEqual(client.cred_calls, 3)  # retried every STARTUP_RETRY seconds
+
+        client.credentials = {"files": []}
+        helper.run(max_ticks=int(uh.STARTUP_RETRY / uh.TICK) + 2)
+        self.assertEqual(len(port.writes), 1)
+        self.assertEqual(json.loads(port.writes[0])["accounts"], [])
+
+    def test_plist_template_placeholders(self):
+        text = (ROOT / "com.esp-ai-usage.helper.plist").read_text()
+        for key in ("__PYTHON__", "__SCRIPT__", "__HELPER__", "__HOME__"):
+            self.assertIn(key, text)
+        self.assertIn("<key>KeepAlive</key>", text)
+        self.assertIn("<key>RunAtLoad</key>", text)
+        self.assertIn("esp-ai-usage-helper.log", text)
+        self.assertNotIn("/Users/", text)
+
+    def test_intervals_must_be_positive(self):
+        with self.assertRaises(SystemExit):
+            uh.parse_args(["--send-interval", "0"])
+
+
+if __name__ == "__main__":
+    unittest.main()
