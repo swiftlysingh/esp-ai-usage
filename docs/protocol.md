@@ -9,7 +9,10 @@ through the next newline. Up to ten accounts are accepted.
 {"v":1,"now":1793590000,"accounts":[{"id":"a1b2c3d4","p":"claude","label":"work","h5":{"left":72,"reset":1793596000},"wk":{"left":55,"reset":1794000000},"st":"ok","last":true}]}
 ```
 
-`v`, `now`, and the `accounts` array are required. Each account needs `id`,
+`v`, `now`, and the `accounts` array are required. Optional top-level `tz` is an
+integer offset in seconds east of UTC, for example `3600` or `-18000`. Missing
+means unknown. The helper sends the Mac's current local offset. The display uses
+it for weekly reset day and time; it does not infer future daylight-saving changes. Each account needs `id`,
 `p` (`claude` or `codex`), `label`, and `st` (`ok`, `cooldown`, `error`, `signin`,
 or `stale`). `h5` and `wk` are optional. Missing or null windows mean unknown,
 never 100% remaining. A supplied window needs `left` between 0 and 100; `reset`

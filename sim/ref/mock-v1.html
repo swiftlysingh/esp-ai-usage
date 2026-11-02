@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  .wrap{display:flex;flex-direction:column;gap:20px}
+  .screens{display:flex;gap:20px;justify-content:center;flex-wrap:wrap}
+  .shot{display:flex;flex-direction:column;align-items:center;gap:8px}
+  .bezel{width:300px;height:300px;border-radius:50%;background:#1b1b1d;padding:10px;box-shadow:0 0 0 1px var(--border)}
+  .bezel svg{width:100%;height:100%;display:block}
+  .cap{font-size:13px;color:var(--muted-foreground)}
+  .cap b{color:var(--foreground);font-weight:600}
+  .flow{display:grid;grid-template-columns:1fr 24px 1fr 24px 1fr 24px 1fr;align-items:stretch}
+  .node{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px;font-size:12.5px;line-height:1.4}
+  .node h4{margin:0 0 4px;font-size:13px}
+  .node p{margin:0;color:var(--muted-foreground)}
+  .node code{font-family:var(--font-mono);font-size:11.5px}
+  .arrow{display:flex;align-items:center;justify-content:center;color:var(--muted-foreground);font-size:16px}
+  .note{font-size:12.5px;color:var(--muted-foreground);text-align:center}
+  @media (max-width:560px){.flow{grid-template-columns:1fr}.arrow{transform:rotate(90deg);height:20px}}
+</style></head>
+<body>
+<div class="wrap">
+  <div class="screens">
+    <div class="shot">
+      <div class="bezel">
+        <svg viewBox="0 0 412 412">
+          <circle cx="206" cy="206" r="206" fill="#000"/>
+          <g fill="none" stroke-linecap="round" transform="rotate(-90 206 206)">
+            <circle cx="206" cy="206" r="182" stroke="#3a2219" stroke-width="16"/>
+            <circle cx="206" cy="206" r="182" stroke="#E0784F" stroke-width="16" stroke-dasharray="823.4 1143.5"/>
+            <circle cx="206" cy="206" r="160" stroke="#3a2219" stroke-width="16"/>
+            <circle cx="206" cy="206" r="160" stroke="#B85F3E" stroke-width="16" stroke-dasharray="552.9 1005.3"/>
+            <circle cx="206" cy="206" r="128" stroke="#10302a" stroke-width="16"/>
+            <circle cx="206" cy="206" r="128" stroke="#19C39C" stroke-width="16" stroke-dasharray="707.7 804.2"/>
+            <circle cx="206" cy="206" r="106" stroke="#10302a" stroke-width="16"/>
+            <circle cx="206" cy="206" r="106" stroke="#12927A" stroke-width="16" stroke-dasharray="273.1 666.0"/>
+          </g>
+          <text x="206" y="176" text-anchor="middle" fill="#8a8a8f" font-size="12" font-family="system-ui" letter-spacing="1">% LEFT · 5H / WEEK</text>
+          <text x="206" y="210" text-anchor="middle" fill="#E0784F" font-size="22" font-weight="700" font-family="system-ui">Claude 72 / 55</text>
+          <text x="206" y="240" text-anchor="middle" fill="#19C39C" font-size="22" font-weight="700" font-family="system-ui">Codex 88 / 41</text>
+          <text x="206" y="264" text-anchor="middle" fill="#6d6d72" font-size="12" font-family="system-ui">updated 40s ago</text>
+        </svg>
+      </div>
+      <div class="cap"><b>Overview</b>: outer rings Claude, inner rings Codex</div>
+    </div>
+    <div class="shot">
+      <div class="bezel">
+        <svg viewBox="0 0 412 412">
+          <circle cx="206" cy="206" r="206" fill="#000"/>
+          <g fill="none" stroke-linecap="round" transform="rotate(-90 206 206)">
+            <circle cx="206" cy="206" r="180" stroke="#3a2219" stroke-width="22"/>
+            <circle cx="206" cy="206" r="180" stroke="#E0784F" stroke-width="22" stroke-dasharray="814.3 1131"/>
+            <circle cx="206" cy="206" r="152" stroke="#2a1a14" stroke-width="10"/>
+            <circle cx="206" cy="206" r="152" stroke="#B85F3E" stroke-width="10" stroke-dasharray="525.3 955"/>
+          </g>
+          <text x="206" y="128" text-anchor="middle" fill="#E0784F" font-size="18" font-weight="600" font-family="system-ui" letter-spacing="2">CLAUDE</text>
+          <text x="206" y="210" text-anchor="middle" fill="#fff" font-size="84" font-weight="700" font-family="system-ui">72%</text>
+          <text x="206" y="240" text-anchor="middle" fill="#a0a0a5" font-size="17" font-family="system-ui">left this session</text>
+          <text x="206" y="270" text-anchor="middle" fill="#fff" font-size="17" font-family="system-ui">resets in 1h 42m</text>
+          <text x="206" y="302" text-anchor="middle" fill="#B85F3E" font-size="15" font-family="system-ui">week 55% · resets Thu 6 PM</text>
+          <circle cx="194" cy="340" r="4" fill="#fff"/><circle cx="206" cy="340" r="4" fill="#555"/><circle cx="218" cy="340" r="4" fill="#555"/>
+        </svg>
+      </div>
+      <div class="cap"><b>Detail page</b>: tap or swipe between tools</div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <div class="node"><h4>Your logins</h4><p>Claude Code (Keychain) and Codex (<code>~/.codex</code>), already on the Mac mini</p></div>
+    <div class="arrow">→</div>
+    <div class="node"><h4>CodexBar CLI</h4><p>Fetches usage for each tool and prints JSON. Already maintained, handles logins safely</p></div>
+    <div class="arrow">→</div>
+    <div class="node"><h4>Small bridge script</h4><p>Runs in the background (launchd), every 60s trims the JSON to just the numbers</p></div>
+    <div class="arrow">→</div>
+    <div class="node"><h4>Round screen</h4><p>Gets one line of JSON over the USB cable, draws the rings with LVGL</p></div>
+  </div>
+  <div class="note">Logins and tokens stay on the Mac. The board only ever sees percentages and reset times, so it needs no Wi-Fi password and no API keys.</div>
+</div>
+</body></html>

@@ -485,7 +485,7 @@ def render_line(accounts: list[Account], now: float, locked: bool, last_index: s
     rows = [account_payload(item, now, locked, last_index) for item in ordered]
 
     def dump(items: list[dict]) -> bytes:
-        body = {"v": 1, "now": int(now), "accounts": items}
+        body = {"v": 1, "now": int(now), "tz": time.localtime().tm_gmtoff, "accounts": items}
         return json.dumps(body, separators=(",", ":"), ensure_ascii=True).encode("ascii") + b"\n"
 
     def usable(raw: bytes) -> bool:

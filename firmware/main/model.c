@@ -76,11 +76,17 @@ bool model_receive(const char *line)
     usage_model_t next = {0};
     const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "v");
     const cJSON *now = cJSON_GetObjectItemCaseSensitive(root, "now");
+    const cJSON *tz = cJSON_GetObjectItemCaseSensitive(root, "tz");
     const cJSON *accounts = cJSON_GetObjectItemCaseSensitive(root, "accounts");
     bool valid = cJSON_IsObject(root) && number(version, 1, 1) &&
                  number(now, 1, 4102444800LL) && cJSON_IsArray(accounts) &&
                  cJSON_GetArraySize(accounts) <= MAX_ACCOUNTS;
     if (!valid) goto done;
+    if (tz) {
+        if (!number(tz, -86400, 86400) || trunc(tz->valuedouble) != tz->valuedouble) { valid = false; goto done; }
+        next.tz_known = true;
+        next.tz = (int)tz->valuedouble;
+    }
     const cJSON *row;
     cJSON_ArrayForEach(row, accounts) {
         usage_account_t *a = &next.accounts[next.count];

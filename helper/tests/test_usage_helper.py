@@ -129,6 +129,13 @@ class UsageHelperTests(unittest.TestCase):
             self.assertGreaterEqual(item["h5"]["left"], 0)
             self.assertLessEqual(item["h5"]["left"], 100)
 
+    def test_frame_timezone(self):
+        from types import SimpleNamespace
+        for offset in (3600, -18000, 0):
+            with patch("usage_helper.time.localtime", return_value=SimpleNamespace(tm_gmtoff=offset)):
+                payload = json.loads(uh.render_line([], NOW, False, None))
+            self.assertEqual(payload["tz"], offset)
+
     def test_fake_numbers_drift(self):
         first = uh.fake_accounts(1_700_000_000)
         second = uh.fake_accounts(1_700_000_030)

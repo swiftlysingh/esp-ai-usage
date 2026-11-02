@@ -28,6 +28,8 @@ typedef struct {
     bool received;
     uint32_t revision;
     int count;
+    bool tz_known;
+    int tz;
     int64_t now;
     int64_t received_us;
     usage_account_t accounts[MAX_ACCOUNTS];

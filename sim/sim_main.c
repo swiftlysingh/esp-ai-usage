@@ -7,6 +7,7 @@
  * ui.c is included directly so the simulator can pick pages without adding test
  * hooks to the firmware.
  */
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,8 +123,13 @@ static void scenario(const char *name, const char *line, int64_t advance_s)
     }
     sim_now_us += advance_s * 1000000LL;
     tick(NULL);
-    int pages = data.count ? data.count + 1 : 1;
-    for (int p = 0; p < pages; ++p) shoot_page(name, p);
+    int pages = page_count() ? page_count() : 1;
+    for (int style = 0; style < 2; ++style) {
+        ui_set_overview_style(style);
+        char variant[128];
+        snprintf(variant, sizeof(variant), "%s%s", name, style ? "-week" : "");
+        for (int p = 0; p < pages; ++p) shoot_page(variant, p);
+    }
 }
 
 int main(int argc, char **argv)
@@ -139,44 +145,48 @@ int main(int argc, char **argv)
 
     model_init();
     ui_start();
-    render("00-waiting-p0");
+    scenario("00-waiting", NULL, 0);
 
-    /* now = 2026-11-01 18:03 UTC */
-    scenario("01-three",
-             "{\"v\":1,\"now\":1793584980,\"accounts\":["
-             "{\"id\":\"c0ffee02\",\"p\":\"claude\",\"label\":\"personal\",\"h5\":{\"left\":33,\"reset\":1793592780},\"wk\":{\"left\":75,\"reset\":1793934180},\"st\":\"ok\"},"
-             "{\"id\":\"c0ffee01\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793592180},\"wk\":{\"left\":49,\"reset\":1793930580},\"st\":\"ok\",\"last\":true},"
-             "{\"id\":\"c0de0003\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":82,\"reset\":1793593380},\"wk\":{\"left\":35,\"reset\":1793937780},\"st\":\"ok\"}]}",
-             5);
-
-    scenario("02-mixed",
-             "{\"v\":1,\"now\":1793584980,\"accounts\":["
-             "{\"id\":\"a1\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":8,\"reset\":1793586180},\"wk\":{\"left\":41,\"reset\":1793930580},\"st\":\"ok\",\"last\":true},"
-             "{\"id\":\"a2\",\"p\":\"claude\",\"label\":\"personal\",\"h5\":{\"left\":0,\"reset\":1793588580},\"wk\":{\"left\":20,\"reset\":1793934180},\"st\":\"cooldown\",\"retry\":1793588580},"
-             "{\"id\":\"a3\",\"p\":\"claude\",\"label\":\"side-project\",\"st\":\"signin\"},"
-             "{\"id\":\"b1\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":64,\"reset\":1793593380},\"wk\":{\"left\":90,\"reset\":1793937780},\"st\":\"ok\"},"
-             "{\"id\":\"b2\",\"p\":\"codex\",\"label\":\"team\",\"h5\":{\"left\":100,\"reset\":1793602980},\"st\":\"ok\"}]}",
-             5);
-
-    scenario("03-one",
-             "{\"v\":1,\"now\":1793584980,\"accounts\":["
-             "{\"id\":\"c0ffee01\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793592180},\"wk\":{\"left\":49,\"reset\":1793930580},\"st\":\"ok\",\"last\":true}]}",
-             5);
-
-    scenario("06-four",
-             "{\"v\":1,\"now\":1793584980,\"accounts\":["
-             "{\"id\":\"a1\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":58,\"reset\":1793592180},\"wk\":{\"left\":41,\"reset\":1793930580},\"st\":\"ok\",\"last\":true},"
-             "{\"id\":\"a2\",\"p\":\"claude\",\"label\":\"personal\",\"h5\":{\"left\":22,\"reset\":1793588580},\"wk\":{\"left\":63,\"reset\":1793934180},\"st\":\"ok\"},"
-             "{\"id\":\"b1\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":91,\"reset\":1793593380},\"wk\":{\"left\":77,\"reset\":1793937780},\"st\":\"ok\"},"
-             "{\"id\":\"b2\",\"p\":\"codex\",\"label\":\"side-project\",\"h5\":{\"left\":5,\"reset\":1793586980},\"wk\":{\"left\":30,\"reset\":1793937780},\"st\":\"ok\"}]}",
-             5);
-
-    scenario("04-empty", "{\"v\":1,\"now\":1793584980,\"accounts\":[]}", 5);
-
-    /* Same three accounts, then 11 minutes with no data: helper offline. */
-    model_receive("{\"v\":1,\"now\":1793584980,\"accounts\":["
-                  "{\"id\":\"c0ffee01\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793592180},\"wk\":{\"left\":49,\"reset\":1793930580},\"st\":\"ok\"},"
-                  "{\"id\":\"c0de0003\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":82,\"reset\":1793593380},\"wk\":{\"left\":35,\"reset\":1793937780},\"st\":\"ok\"}]}");
-    scenario("05-offline", NULL, 11 * 60);
+    scenario("01-two",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("02-one",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("03-three",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"claude\",\"label\":\"personal\",\"h5\":{\"left\":64,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("04-four",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"claude\",\"label\":\"personal\",\"h5\":{\"left\":100,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"c\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"d\",\"p\":\"codex\",\"label\":\"team\",\"h5\":{\"left\":52,\"reset\":1793591100},\"wk\":{\"left\":60,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("05-low",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":18,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":6,\"reset\":1793591100},\"wk\":{\"left\":9,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("06-status",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"signin\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":0,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"cooldown\"}]}", 0);
+    scenario("07-empty",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[]}", 0);
+    scenario("08-offline",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"}]}", 660);
+    scenario("09-error-stale",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"error\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"stale\"}]}", 0);
+    scenario("10-unknown",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"st\":\"ok\"}]}", 0);
+    scenario("11-many",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"0\",\"p\":\"claude\",\"label\":\"account0\",\"h5\":{\"left\":50,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"1\",\"p\":\"codex\",\"label\":\"account1\",\"h5\":{\"left\":51,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"2\",\"p\":\"claude\",\"label\":\"account2\",\"h5\":{\"left\":52,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"3\",\"p\":\"codex\",\"label\":\"account3\",\"h5\":{\"left\":53,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"4\",\"p\":\"claude\",\"label\":\"account4\",\"h5\":{\"left\":54,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"5\",\"p\":\"codex\",\"label\":\"account5\",\"h5\":{\"left\":55,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"6\",\"p\":\"claude\",\"label\":\"account6\",\"h5\":{\"left\":56,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"7\",\"p\":\"codex\",\"label\":\"account7\",\"h5\":{\"left\":57,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"8\",\"p\":\"claude\",\"label\":\"account8\",\"h5\":{\"left\":58,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"9\",\"p\":\"codex\",\"label\":\"account9\",\"h5\":{\"left\":59,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("12-relative",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793602980},\"st\":\"ok\"}]}", 0);
+    scenario("13-no-tz",
+             "{\"v\":1,\"now\":1793584980,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    scenario("14-minutes", "{\"v\":1,\"now\":1793584980,\"tz\":3600,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"st\":\"ok\",\"h5\":{\"left\":100,\"reset\":1793591100},\"wk\":{\"left\":100,\"reset\":1793899800}}]}", 0);
+    /* Exercise the real event callback and tick-driven countdown without a board. */
+    page = 0;
+    ui_set_overview_style(false);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_LONG_PRESSED, NULL);
+    assert(week_style && page == 0);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    assert(page == 1);
+    char before[96];
+    snprintf(before, sizeof(before), "%s", lv_label_get_text(reset_h5));
+    sim_now_us += 61 * 1000000LL;
+    last_page_us = sim_now_us;
+    tick(NULL);
+    assert(strcmp(before, lv_label_get_text(reset_h5)) != 0);
+    puts("verified overview long press, page navigation, and live countdown");
     return 0;
 }

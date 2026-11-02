@@ -128,7 +128,7 @@ sdkconfig: `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`,
 Tasks:
 - `usb_link`: `usb_serial_jtag_read_bytes` into a line buffer → cJSON → copy into a
   mutex-protected model. Sends the hello line at boot.
-- `ui`: LVGL pages: overview (all accounts, small rings) + one page per account
+- `ui`: LVGL pages: overview (5-hour ring per account; long-press adds weekly rings) + one page per account
   (5-hour outer ring, weekly inner ring, % left, reset countdown, status badge).
   Swipe or tap to switch; auto-cycle every 10 s. Ring colors: Claude orange, Codex green;
   turn amber under 25% left, red under 10%.

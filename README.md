@@ -6,8 +6,9 @@ Claude and Codex usage on a Waveshare ESP32-S3-Touch-LCD-1.46 round desk screen.
 The Mac reads per-account quotas through CLIProxyAPI and sends percentages and
 reset times over USB. Login tokens and management keys stay on the Mac.
 
-The screen shows an overview and one page per account. Tap or swipe to switch,
-or let it cycle every ten seconds. Orange is Claude, green is Codex, amber means
+The screen shows an overview of the 5-hour limits and one page per account. Tap or
+swipe to switch, or let it cycle every ten seconds. Long-press the overview to
+add or hide the weekly rings. Orange is Claude, green is Codex, amber means
 less than 25% left, and red means less than 10%. Unknown windows show no value.
 Numbers turn grey when stale, and the screen reports when the helper is offline.
 Up to ten accounts fit in each USB message.
