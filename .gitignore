@@ -21,3 +21,5 @@ sim/out*/
 
 # Board model posed for renders; case.py regenerates it (9 MB)
 cad/out/board-desk.stl
+# Board model posed in the one-piece stand, for renders (9 MB)
+cad/out/stand-board.stl

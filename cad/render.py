@@ -63,6 +63,9 @@ VIEWS = {
     "bottom": {"eye": (0.0, -1.0, 0.0), "up": (0.0, 0.0, 1.0)},
     # More side than front, so the stack thickness reads in the 3/4 view.
     "iso": {"eye": (1.35, 0.72, 1.0), "up": (0.0, 1.0, 0.0)},
+    # Front-left from higher up, and from behind: for stands with legs and back slots.
+    "iso-left": {"eye": (-1.0, 0.9, 1.25), "up": (0.0, 1.0, 0.0)},
+    "iso-back": {"eye": (1.1, 0.8, -1.2), "up": (0.0, 1.0, 0.0)},
     "section-x": {"eye": (1.0, 0.0, 0.0), "up": (0.0, 1.0, 0.0), "clip": (1.0, 0.0, 0.0)},
     "section-y": {"eye": (0.0, 1.0, 0.0), "up": (0.0, 0.0, 1.0), "clip": (0.0, 1.0, 0.0)},
 }
@@ -461,6 +464,16 @@ def render_pyvista(parts, views, size, prefix, focus=None, scale=None):
                     specular_power=24,
                     show_edges=False,
                 )
+                try:
+                    # Dark lines on sharp edges: flat-lit faces of one colour
+                    # otherwise merge into a single blob.
+                    edges = mesh.extract_feature_edges(
+                        feature_angle=35, boundary_edges=False, non_manifold_edges=False,
+                        manifold_edges=False)
+                    if edges.n_cells:
+                        plotter.add_mesh(edges, color="#3a2a10", line_width=1.2)
+                except Exception:
+                    pass
                 try:
                     # decimate=0 keeps the real outline. A reduced silhouette
                     # turns the round glass into a faceted blob.

@@ -143,8 +143,9 @@ def cyl(r, z0, z1, x=0.0, y=0.0, r_top=None, seg=96) -> Manifold:
 BOARD_SLICES: list[tuple[float, object]] = []  # raw sections, for the interference check
 
 
-def pocket(board: trimesh.Trimesh) -> Manifold:
-    """Drop-in pocket: at each height, every board section at or below it."""
+def pocket_bands(board: trimesh.Trimesh) -> list[tuple[float, float, object]]:
+    """Drop-in pocket as (z0, z1, outline) layers: at each height, every board
+    section at or below it, plus clearance."""
     zs = np.arange(BOARD_BOTTOM + 0.013, RIM_Z + SLICE_STEP, SLICE_STEP)
     glass_disc = shapely.Point(0, 0).buffer(GLASS_R + GLASS_CLEAR, quad_segs=64)
     secs = []
@@ -185,8 +186,12 @@ def pocket(board: trimesh.Trimesh) -> Manifold:
     bands[0] = (CAVITY_BOTTOM, bands[0][1], bands[0][2])
     bands[-1] = (bands[-1][0], RIM_Z + 5.0, bands[-1][2])
     print(f"pocket: {len(bands)} bands from Z={CAVITY_BOTTOM:.2f} to rim Z={RIM_Z:.2f}")
+    return bands
+
+
+def pocket(board: trimesh.Trimesh) -> Manifold:
     out = Manifold()
-    for z0, z1, g in bands:
+    for z0, z1, g in pocket_bands(board):
         out += slab(g, z0, z1)
     return out
 
