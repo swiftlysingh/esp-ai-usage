@@ -8,11 +8,14 @@ glass fully exposed.
 
 ![one-piece stand](preview/stand-iso-left.png)
 
-One print, no supports. A slim stem and two legs, leaning the screen back 20°.
+One print, no supports. A slim stem and two tapered legs, leaning the screen back 20°.
+The legs rise 18 mm up the stem to brace it, then taper to 4 mm at the rear tips.
+They stay supported by the print bed, with an open channel between them for the cable.
 
 ![head-on](preview/stand-headon-front.png)
 
-- Head-on you see only the glass. The holder is a ring 0.3 mm inside the glass edge,
+- Around the screen face, the holder stays hidden behind the glass. Its ring is
+  0.3 mm inside the glass edge,
   and the glass rests on its front face. At the bottom, the board itself (USB port and
   the display's flex tab) sticks out up to 1.8 mm past the glass, so a small chin
   covers it and runs into the stem. That chin reaches 2.8 mm past the glass edge
@@ -22,14 +25,15 @@ One print, no supports. A slim stem and two legs, leaning the screen back 20°.
   the port. The slot's front wall stops the plug, and the plug stops the board, so the
   board can't come out while it's plugged in.
 - The slot is open at the back, so the cable drops out behind the stem and runs back
-  along the desk between the legs. Any cable thickness works.
+  along the desk between the legs. A 4 mm cable stays clear of the feet.
 
 | File | Orientation | Notes |
 |---|---|---|
 | `out/stand.stl` | as exported: standing on its legs | no supports; a 5 mm brim helps, since it's tall on small feet |
 
-PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 11 cm³. Size 74 × 49 mm on the
-desk, screen top 82 mm up.
+PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 16.6 cm³. Size 84.2 × 57.5 mm
+on the desk, stand 77 mm tall, screen top 81.5 mm up. Estimated printed mass is
+12.4 g plus the 25 g board, using an effective plastic density of 0.75 g/cm³.
 
 Printing upright puts the round pocket on its side. Instead of a roof, the ring is
 open across the top (90°, hidden behind the glass), and everything under the ring
@@ -52,12 +56,29 @@ is centered by its body in the pocket: if it's too tight or loose, change `CLEAR
 (0.30 mm) in `case.py`; both stands use it. To move the ring further inside the glass
 edge, lower `R_OUT` in `stand.py` (the run fails if the ledge drops under 1 mm).
 
-It weighs about 33 g with the board, so a hard sideways swipe on the screen can tip
-it over (it tips at about 22° sideways). The pages change on their own, so you rarely need
-to swipe; a dab of Blu Tack under each leg tip stops it moving.
+The wider/longer stance and lower centre of mass improve the conservative tipping
+estimates from 24°/27°/22° to 30°/34°/26° forward/backward/sideways. A higher leg
+attachment mainly braces the stem. The larger desk contact area supplies most of
+the tipping improvement. See [the research and seven-layout sweep](STABILITY.md).
 
-Change `TILT_DEG`, `LEG_SPLAY` or `LEG_LEN` in `stand.py` and run it again. It
-checks that the board and plug fit, and reports overhangs and tipping angles.
+This is still a light stand. Estimated sustained forces to tip it are 0.251 N
+pressing normally into the glass centre, 0.149 N pulling the opposite way, and
+0.157 N swiping sideways at the glass edge. Ordinary taps can reach 0.5 N, so
+these changes do not make it safe against every touch. Brief taps, cable drag,
+friction and print settings change real behavior; no physical test has been run.
+
+Optional thin rubber or silicone strips under both front toes and both rear tips
+help with sliding and vibration. Keep their thickness equal so the stand does not
+rock. Rubber grip alone does not prevent tipping. Removable mounting putty can
+restrain the stand for frequent touch use. Added low metal weight is another
+option for a future base, but this model has no ballast cavity or print pause.
+
+Change `TILT_DEG`, `LEG_SPLAY`, `LEG_LEN`, `LEG_H0` or `LEG_FRONT` in `stand.py`
+and run it again. It checks that the board and plug fit, and reports overhangs,
+tipping angles and press/pull/swipe forces. Friction values in the output are
+illustrative assumptions, not measured PLA-on-desk or silicone-on-desk values.
+Run `cad/.venv/bin/python cad/stability_sweep.py` for the reproducible comparison
+and the extra cable, plug-travel, connected-solid and printable-leg checks.
 
 ![from behind, with the plug](preview/stand-iso-back.png)
 ![cutaway](preview/stand-section-x.png)
@@ -110,10 +131,22 @@ cad/.venv/bin/python cad/render.py preview/desk --rotate-x -90 \
     --mesh out/board-desk.stl:#5b9bff --views iso,side,section-x
 ```
 
-Renders of the one-piece stand: `cad/.venv/bin/python cad/render.py preview/stand
---rotate-x -90 --mesh out/stand.stl:#f0a640 --mesh out/stand-board.stl:#5b9bff
---mesh out/stand-plug.stl:#444444 --views iso-left,front,iso-back,side,section-x`.
-For the head-on view, use `--rotate-x -70 --views front` (90° minus the tilt).
+Run the one-piece render commands from the repo root:
+
+```sh
+cad/.venv/bin/python cad/render.py cad/preview/stand --rotate-x -90 \
+    --mesh 'cad/out/stand.stl:#f0a640' --mesh 'cad/out/stand-board.stl:#5b9bff' \
+    --mesh 'cad/out/stand-plug.stl:#444444' --views iso-left,front,iso-back,side,section-x
+cad/.venv/bin/python cad/render.py cad/preview/stand-headon --rotate-x -70 \
+    --mesh 'cad/out/stand.stl:#f0a640' --mesh 'cad/out/stand-board.stl:#5b9bff' \
+    --mesh 'cad/out/stand-plug.stl:#444444' --views front
+cad/.venv/bin/python cad/render.py cad/preview/stand-empty --rotate-x -90 \
+    --mesh 'cad/out/stand.stl:#f0a640' --views iso-left,iso-back
+```
+
+The head-on rotation is 90° minus the screen tilt. On macOS the PyVista backend
+needs graphics access; its Matplotlib fallback can show incorrect overlap between
+parts, so use PyVista for final assembled previews.
 
 The pocket comes from Waveshare's STEP model (`ref/`): the board is sliced every
 0.1 mm and each layer of the pocket is the board outline at or below that height plus

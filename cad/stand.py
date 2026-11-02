@@ -66,9 +66,10 @@ BLEND = 6.0                     # the holder's depth narrows to the stem's over 
 MIN_LEDGE = 1.0                 # the glass must keep at least this much ledge under it
 
 LEG_SPLAY = 30.0                # each leg, out from straight back
-LEG_LEN = 50.0
+LEG_LEN = 60.0
 LEG_W = 5.5
-LEG_H0, LEG_H1 = 7.0, 4.0       # leg height at the stem and at the tip
+LEG_H0, LEG_H1 = 18.0, 4.0      # tall roots brace the stem; feet stay on the bed
+LEG_FRONT = 4.0                # extend the toes this far in front of the stem
 
 # Stability estimate only.
 BOARD_GRAMS = 25.0
@@ -195,18 +196,20 @@ def to_desk(m: Manifold) -> Manifold:
 
 
 def legs(foot: tuple[float, float, float, float]) -> Manifold:
-    """Two straight legs from the sides of the stem's foot, back and outward.
-    Each is a rounded bar that tapers from LEG_H0 to LEG_H1 tall."""
-    _, y0, _, y1 = foot
+    """Two bed-supported fins, tall against the stem and low at the rear tips.
+    The raised root follows the leaning stem; nothing crosses the cable channel."""
+    _, y0, _, _ = foot
     out = Manifold()
     a = math.radians(LEG_SPLAY)
     r = LEG_W / 2
     for s in (-1, 1):
         cx = s * (PLUG_W / 2 + 0.1 + r)     # inner edge stays clear of the plug slot
-        cy = y0 + r                         # from the front of the foot: wider stance
-        start = cyl(r, 0, LEG_H0, cx, cy, seg=48)
+        cy = y0 + r - LEG_FRONT
+        start = cyl(r, 0, LEG_H1, cx, cy, seg=48)
+        root_y = y0 + r + LEG_H0 * math.tan(math.radians(TILT_DEG))
+        root = cyl(r, LEG_H0 - 0.1, LEG_H0, cx, root_y, seg=48)
         tip = cyl(r, 0, LEG_H1, cx + s * LEG_LEN * math.sin(a), cy + LEG_LEN * math.cos(a), seg=48)
-        out += Manifold.batch_hull([start, tip])
+        out += Manifold.batch_hull([start, root, tip])
     return out
 
 
@@ -238,7 +241,8 @@ def overhang_report(mesh: trimesh.Trimesh) -> tuple[float, float]:
 
 
 def stability(stand: trimesh.Trimesh, board: trimesh.Trimesh) -> dict[str, float]:
-    """Tilt (degrees) the desk would need before it tips, in each direction."""
+    """Rigid-body tipping estimates, without cable load, adhesion or inertia.
+    Tilt numbers are conservative minima over edges grouped by outward normal."""
     m_stand = stand.volume / 1000 * PRINT_DENSITY
     com = (stand.center_mass * m_stand + board.center_mass * BOARD_GRAMS) / (m_stand + BOARD_GRAMS)
     v = stand.vertices
@@ -248,15 +252,41 @@ def stability(stand: trimesh.Trimesh, board: trimesh.Trimesh) -> dict[str, float
         raise SystemExit("center of mass is outside the feet: it would fall over")
     tips = {"forward": 90.0, "backward": 90.0, "sideways": 90.0}
     ring = np.asarray(shapely.geometry.polygon.orient(contact, 1.0).exterior.coords)
+    edges = []
     for a, b in zip(ring[:-1], ring[1:]):
         d = b - a
         n = np.array([d[1], -d[0]]) / np.hypot(*d)   # outward for a CCW ring
         dist = float(np.dot(a - p, n))
+        edges.append((a, n, dist))
         side = "forward" if n[1] < -0.7 else "backward" if n[1] > 0.7 else "sideways"
         tips[side] = min(tips[side], math.degrees(math.atan2(dist, com[2])))
     print(f"weight: stand ~{m_stand:.0f} g + board ~{BOARD_GRAMS:.0f} g; center of mass "
           f"{com[2]:.0f} mm up, {com[1]:.0f} mm behind the front of the stem")
     print("tips over at a desk tilt of: " + ", ".join(f"{k} {v:.0f} deg" for k, v in tips.items()))
+    weight = (m_stand + BOARD_GRAMS) * 9.80665 / 1000
+    deg, dy, dz = to_desk_params()
+    rot = trimesh.transformations.rotation_matrix(math.radians(deg), (1, 0, 0))[:3, :3]
+    # The glass front is Z=0 in the source model. Swipe at its rightmost edge.
+    centre = rot @ np.array([0.0, 0.0, 0.0]) + [0, dy, dz]
+    edge = centre + [GLASS_R, 0, 0]
+    inward = rot @ np.array([0.0, 0.0, -1.0])
+    loads = [("backward press", centre, inward),
+             ("forward pull", centre, -inward),
+             ("sideways swipe", edge, np.array([1.0, 0.0, 0.0]))]
+    for name, point, direction in loads:
+        # About each desk edge: F * (height * outward force - offset * vertical force).
+        limits = []
+        for a, n, dist in edges:
+            lever = point[2] * np.dot(direction[:2], n) - np.dot(point[:2] - a, n) * direction[2]
+            if lever > 1e-9:
+                limits.append(weight * dist / lever)
+        force = min(limits)
+        tips[name] = force
+        # Example friction coefficients, not measured material constants. N = W - Fz.
+        slide = [mu * weight / (np.linalg.norm(direction[:2]) + mu * direction[2])
+                 for mu in (0.3, 0.8)]
+        print(f"{name}: tips at {force:.3f} N; slides at {slide[0]:.3f} N (mu=0.3), "
+              f"{slide[1]:.3f} N (mu=0.8)")
     return tips
 
 
@@ -271,6 +301,9 @@ def main() -> int:
 
     board_vol = to_desk(board_volume())
     mesh = to_trimesh(stand)
+    # Float32 conversion can collapse tiny triangles on the unchanged holder rim.
+    mesh.update_faces(mesh.nondegenerate_faces())
+    mesh.remove_unreferenced_vertices()
     mesh.export(OUT / "stand.stl")
     to_trimesh(to_desk(plug())).export(OUT / "stand-plug.stl")
     bd = board_mesh.copy()
