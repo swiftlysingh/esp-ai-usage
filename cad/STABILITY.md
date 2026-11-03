@@ -17,23 +17,34 @@ more section depth. That should reduce bending and tapping wobble. This is a
 structural inference, not a measured stiffness result or an FEA result. Elastic
 flex, whole-stand rocking, sliding and tipping are different failure modes. Rubber
 can damp vibration and resist sliding; it does not add restoring weight or enlarge
-the stance. A suspended diagonal leg may act as a brace, but its underside would
-need to rise at least 45° from horizontal for this print. Filling down to the bed
-makes a tapered fin that avoids that unsupported underside.
+the stance. A suspended diagonal leg can print without support with a pointed underside.
+The chosen diamond has 50° lower faces across the leg. For lengthwise slope `t`
+and crosswise lower-face angle `b`, its downward face-normal component is
+`-cos(t)*cos(b)/sqrt(sin(t)^2*cos(b)^2 + cos(t)^2)`. At `b=50°` this stays
+above the reporting threshold of -0.73. The actual exported mesh is checked too.
 
 ## Chosen geometry
 
-Two 5.5 mm wide fins, 60 mm long at the original 30° splay, 18 mm high at their
-roots and 4 mm high at their rear tips. The upper roots follow the stem's 20° lean;
-the front toes extend 4 mm forward. The desk footprint is 84.2 × 57.5 mm, compared
-with 74.2 × 48.8 mm before. The actual improvement comes mainly from the larger
-contact hull, with some help from about 4.1 g of additional low plastic. Combined
-centre of mass falls from about 51 mm to 46.6 mm. Total estimated mass is 37.4 g.
+Two straight struts attach 24 mm above the desk, approximately halfway up the
+stem. Each diamond is 7 mm across and 8.34 mm tall in a vertical section. Rear
+pad centres are at X=±40 mm, Y=54 mm in the desk frame, beyond the old fin tips.
+Each pad is 9 mm across and 2.5 mm tall with a 0.8 mm inward top chamfer.
+Short 9 mm front toes remain at desk level. The stem/toes form the front contact
+region and the two pads form the rear contacts, with no web under the struts.
 
-This keeps the 17 mm stem, holder, pocket, plug slot and screen tilt. The legs stay
-on their own sides of the 13 mm cable/plug channel. No rear crossbar or centre rear
-foot obstructs the cable. The larger base is visible below the stem, as the old
-legs were; the screen face and holder outline remain unchanged.
+The first trial without front toes gave only about 24° forward and 21° sideways
+resistance despite wider rear feet. Keeping short toes recovers those margins.
+The compact chosen layout meets all previous tipping targets, with a footprint
+89.0 × 67.5 mm versus 84.2 × 57.5 mm. Estimated stand mass falls from 12.4 to 8.6 g,
+so sliding resistance falls even though tipping resistance improves. Combined
+centre of mass rises to about 52 mm. The holder, pocket, 17 mm stem, plug slot and
+20° tilt are unchanged. The 6 mm desk cable corridor and rear plug access remain
+clear. No crossbar crosses behind the stem.
+
+The straight struts are about 55 mm long. Their stiffness, layer adhesion at the
+root and pad adhesion need a physical print. The 24 mm attachment balances a
+visible opening with stem bracing; raising it to 28 mm gave no tipping benefit.
+Use a brim and inspect the first layers around the separated rear pads.
 
 ## Touch loads and calculation
 
@@ -77,33 +88,31 @@ fall. Print settings change the actual mass and stiffness.
 
 ## Parameter sweep
 
-Run `cad/.venv/bin/python cad/stability_sweep.py` from the repo root. It preserves
-the original leg generator for comparison and does not overwrite exported STLs.
-Length and root/toe dimensions are mm; splay is degrees. The tilt columns retain
-the original script's conservative edge-normal grouping. They are minima over
-edges labelled forward/backward/sideways, rather than exact cardinal-direction
-desk rotations. The force columns use the exact specified force directions.
+Run `cad/.venv/bin/python cad/stability_sweep.py` from the repo root. It retains
+the previous fin generator only as a baseline and does not overwrite STLs.
+The tilt columns are conservative edge-normal groups, not exact cardinal desk
+rotations. Forces use the exact directions described above. All strut candidates
+use 7 mm diamonds, 9 mm pads and 9 mm front toes.
 
-| Layout | Length/splay/root/toe | Tilt F/B/S, deg | Press/pull/swipe, N | Stand, g | Footprint, mm | Overhang, mm² |
+| Layout | Attach/back/out, mm | Tilt F/B/S, deg | Press/pull/swipe, N | Stand, g | Footprint, mm | Overhang, mm² |
 |---|---|---|---|---|---|---|
-| Original | 50/30/7/0 | 23.7/27.0/21.9 | 0.182/0.116/0.128 | 8.3 | 74.2 × 48.8 | 29.2 |
-| Tall roots only | 50/30/18/0 | 25.0/28.7/23.1 | 0.199/0.125/0.138 | 11.1 | 74.2 × 48.8 | 29.2 |
-| Longer low fins | 60/30/7/4 | 28.0/31.6/24.3 | 0.228/0.137/0.144 | 9.2 | 84.2 × 57.5 | 29.2 |
-| Compact fins | 55/30/18/4 | 29.0/29.7/25.4 | 0.209/0.146/0.154 | 11.9 | 79.2 × 53.1 | 29.2 |
-| Chosen fins | 60/30/18/4 | 29.5/33.6/25.8 | 0.251/0.149/0.157 | 12.4 | 84.2 × 57.5 | 29.2 |
-| Wider fins | 60/35/18/4 | 29.4/31.4/27.0 | 0.226/0.149/0.175 | 12.5 | 93.0 × 54.6 | 29.2 |
-| Long fins | 65/30/18/4 | 30.1/37.3/26.2 | 0.298/0.153/0.160 | 12.9 | 89.2 × 61.8 | 29.2 |
+| Previous fins | 18/0/0 | 29.5/33.6/25.8 | 0.251/0.149/0.157 | 12.4 | 84.2 × 57.5 | 29.2 |
+| Chosen struts | 24/54/40 | 32.0/34.2/27.1 | 0.266/0.159/0.160 | 8.6 | 89.0 × 67.5 | 29.2 |
+| Balanced struts | 24/56/42 | 32.1/35.7/27.5 | 0.286/0.161/0.164 | 8.7 | 93.0 × 69.5 | 29.2 |
+| Low struts | 20/58/46 | 32.4/37.3/28.3 | 0.307/0.162/0.173 | 8.9 | 101.0 × 71.5 | 29.2 |
+| Mid struts | 24/58/46 | 32.4/37.2/28.3 | 0.306/0.162/0.173 | 8.9 | 101.0 × 71.5 | 29.2 |
+| High struts | 28/58/46 | 32.3/37.0/28.2 | 0.306/0.162/0.173 | 8.8 | 101.0 × 71.5 | 29.2 |
+| Rear reach | 24/62/46 | 32.6/39.8/28.0 | 0.349/0.164/0.169 | 9.0 | 101.0 × 75.5 | 29.2 |
+| Long/wide struts | 24/62/50 | 32.7/39.9/28.8 | 0.349/0.165/0.180 | 9.1 | 109.0 × 75.5 | 29.2 |
+| Wide struts | 24/62/54 | 32.8/39.9/29.6 | 0.350/0.165/0.191 | 9.2 | 117.0 × 75.5 | 29.2 |
 
-The chosen fins raise press/pull/swipe thresholds by about 38%/29%/23%.
-The 35° splay costs nearly 9 mm of width and reduces backward resistance.
-65 mm legs mostly improve backward resistance. Neither is as balanced a tradeoff
-for a small desk object. Tall roots are intended to improve stiffness; their
-incremental tipping benefit is modest, as the tall-roots-only row demonstrates.
-
-Every row passed board intersection, plug intersection at 0–7.6 mm withdrawal,
-a 4 mm cable corridor along the desk, single connected solid, watertight cleaned
-mesh, unchanged overhang area, and a separate >=45° check on new leg undersides.
-The renderer and CAD checks are not a physical print or a real tapping test.
+The chosen compact layout is the smallest sampled stance that meets the previous
+angles and forces. Wider layouts buy more margin at the cost of desk area.
+Each row passes board clearance, plug clearance at nine positions over 0–7.6 mm
+withdrawal, rear approach at eleven positions over 30 mm, a 6 mm cable corridor along the desk, single-solid connectivity,
+watertight cleaned mesh, and a separate >=45° check on all new leg undersides.
+Overhang area is unchanged at 29.2 mm², from the two existing button pinholes.
+The renderer and geometry checks are not physical print or tapping tests.
 
 ## Will it slide first?
 
@@ -123,23 +132,17 @@ neither static silicone-on-wood data nor a guarantee for a particular desk.
 On a level desk, `N = W - F*u_z` and Coulomb sliding starts when
 `F*|u_xy| = mu*N`, so `F_slide = mu*W / (|u_xy| + mu*u_z)`.
 
-| Load | Original tip, N | Original slide mu=.3/.8, N | Chosen tip, N | Chosen slide mu=.3/.8, N |
+| Load | Previous fins tip, N | Fins slide mu=.3/.8, N | Struts tip, N | Struts slide mu=.3/.8, N |
 |---|---:|---:|---:|---:|
-| Backward normal press | 0.182 | 0.117 / 0.392 | 0.251 | 0.132 / 0.441 |
-| Forward normal pull | 0.116 | 0.094 / 0.215 | 0.149 | 0.106 / 0.242 |
-| Sideways swipe | 0.128 | 0.098 / 0.261 | 0.157 | 0.110 / 0.294 |
+| Backward normal press | 0.251 | 0.132 / 0.441 | 0.266 | 0.118 / 0.395 |
+| Forward normal pull | 0.149 | 0.106 / 0.242 | 0.159 | 0.095 / 0.217 |
+| Sideways swipe | 0.157 | 0.110 / 0.294 | 0.160 | 0.099 / 0.263 |
 
-At mu=.3, both versions slide before tipping in all three load cases. At mu=.8,
-both tip before translating. For the chosen stand the crossover coefficients are
-about .52/.44/.43 for press/pull/swipe. Real eccentric loads may swivel first.
-Rubber feet help against sliding and rattling, but cannot make this 37 g object
-resist a sustained 0.5 N sideways force without restraint or much more low mass.
-
-Optional thin rubber/silicone strips should cover both front toes and rear tips,
-with equal thickness, to preserve the intended contact hull and avoid rocking.
-Feet only under the rear tips can remove the front support. To measure friction,
-test a flat sample of the same printed surface/foot material on the actual desk
-and incline until it slides; `mu_static = tan(angle)`. A tall assembled stand may
+At mu=.3, both versions slide before tipping in all three cases. At mu=.8, both
+tip before translating. Less plastic means less friction force. Equal-thickness
+rubber under every desk contact can help sliding, but does not prevent tipping.
+To measure friction, incline a flat sample of the printed foot material on the
+actual desk until it slides; `mu_static = tan(angle)`. The assembled stand may
 tip first, so it is unsuitable for this friction measurement.
 
 ## Existing projects and useful lessons

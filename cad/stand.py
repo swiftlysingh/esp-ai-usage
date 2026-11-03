@@ -1,6 +1,6 @@
 """One-piece desk stand for the Waveshare ESP32-S3-Touch-LCD-1.46 (cover-glass version).
 
-Prints in one go, standing on its two legs, with no supports and no screws.
+Prints in one go, standing on its feet, with no supports and no screws.
 
   - Seen head-on you only see the glass: the holder is a ring just inside the glass
     edge, and the glass rests on its front face. The one exception is the bottom,
@@ -65,11 +65,13 @@ FLARE_DEG = 45.0                # slope of everything that hangs under the holde
 BLEND = 6.0                     # the holder's depth narrows to the stem's over this length
 MIN_LEDGE = 1.0                 # the glass must keep at least this much ledge under it
 
-LEG_SPLAY = 30.0                # each leg, out from straight back
-LEG_LEN = 60.0
-LEG_W = 5.5
-LEG_H0, LEG_H1 = 18.0, 4.0      # tall roots brace the stem; feet stay on the bed
-LEG_FRONT = 4.0                # extend the toes this far in front of the stem
+LEG_ATTACH = 24.0              # centre of the joint above the desk
+LEG_BACK, LEG_OUT = 54.0, 40.0  # pad centres: behind the stem origin, and either side
+LEG_W = 7.0                    # horizontal width across each strut
+LEG_V_DEG = 50.0               # lower diamond faces, across the strut
+FOOT_D, FOOT_H = 9.0, 2.5
+FRONT_TOE = 9.0                # short bed-supported toes preserve forward stability
+FOOT_CHAMFER = 0.8             # top edge slopes inward, never overhangs
 
 # Stability estimate only.
 BOARD_GRAMS = 25.0
@@ -196,20 +198,35 @@ def to_desk(m: Manifold) -> Manifold:
 
 
 def legs(foot: tuple[float, float, float, float]) -> Manifold:
-    """Two bed-supported fins, tall against the stem and low at the rear tips.
-    The raised root follows the leaning stem; nothing crosses the cable channel."""
+    """Diamond struts leave the stem halfway up, with air beneath them.
+
+    Sweep a vertical diamond along each straight leg. Its pointed underside has
+    50-degree lower faces across the leg, so even a shallow leg needs no support.
+    The stem with its front toes and two rear pads form the desk contacts.
+    """
     _, y0, _, _ = foot
     out = Manifold()
-    a = math.radians(LEG_SPLAY)
-    r = LEG_W / 2
-    for s in (-1, 1):
-        cx = s * (PLUG_W / 2 + 0.1 + r)     # inner edge stays clear of the plug slot
-        cy = y0 + r - LEG_FRONT
-        start = cyl(r, 0, LEG_H1, cx, cy, seg=48)
-        root_y = y0 + r + LEG_H0 * math.tan(math.radians(TILT_DEG))
-        root = cyl(r, LEG_H0 - 0.1, LEG_H0, cx, root_y, seg=48)
-        tip = cyl(r, 0, LEG_H1, cx + s * LEG_LEN * math.sin(a), cy + LEG_LEN * math.cos(a), seg=48)
-        out += Manifold.batch_hull([start, root, tip])
+    half_h = LEG_W / 2 * math.tan(math.radians(LEG_V_DEG))
+    for sign in (-1, 1):
+        # Keep the inner root inside the side wall, outside the plug opening.
+        root = np.array([sign * 10.3,
+                         y0 + 2.75 + LEG_ATTACH * math.tan(math.radians(TILT_DEG)),
+                         LEG_ATTACH])
+        end = np.array([sign * LEG_OUT, LEG_BACK, half_h])
+        delta = end - root
+        across = np.array([-delta[1], delta[0], 0.0])
+        across *= LEG_W / 2 / np.linalg.norm(across)
+        offsets = [across, -across, np.array([0, 0, half_h]), np.array([0, 0, -half_h])]
+        out += Manifold.hull_points([point + offset for point in (root, end) for offset in offsets])
+        pad = cyl(FOOT_D / 2, 0, FOOT_H - FOOT_CHAMFER, end[0], end[1], seg=48)
+        pad += Manifold.batch_hull([
+            cyl(FOOT_D / 2, FOOT_H - FOOT_CHAMFER - 0.01, FOOT_H - FOOT_CHAMFER, end[0], end[1], seg=48),
+            cyl(FOOT_D / 2 - FOOT_CHAMFER, FOOT_H - 0.01, FOOT_H, end[0], end[1], seg=48)])
+        out += pad
+        # Short front toes join the stem at desk level. No web fills the rear gap.
+        out += Manifold.batch_hull([
+            cyl(2.75, 0, 2.5, sign * 9.35, y0 + 2.75, seg=48),
+            cyl(2.75, 0, 2.5, sign * 12.0, y0 + 2.75 - FRONT_TOE, seg=48)])
     return out
 
 
@@ -325,11 +342,14 @@ def main() -> int:
     print(f"stand/board clash: {clash:.3f} mm3 (want 0)")
     print(f"stand/plug clash: plugged in {plug_in:.3f}, while pushing in {plug_out:.3f} mm3 (want 0)")
 
+    cable = box(-3, 3, foot_slice[4], 100, 0, 6)
+    cable_clash = (stand ^ cable).volume()
+    print(f"stand/6 mm desk cable corridor clash: {cable_clash:.3f} mm3 (want 0)")
     bridges, sloped = overhang_report(mesh)
     print(f"downward faces steeper than 47 deg: {bridges + sloped:.0f} mm2 "
           "(expected: ~30 mm2, the tops of the two button pinholes)")
     stability(mesh, to_trimesh(board_vol))
-    return 0 if clash < 0.01 and plug_in < 0.01 and plug_out < 0.01 else 1
+    return 0 if clash < 0.01 and plug_in < 0.01 and plug_out < 0.01 and cable_clash < 0.01 else 1
 
 
 if __name__ == "__main__":

@@ -8,9 +8,10 @@ glass fully exposed.
 
 ![one-piece stand](preview/stand-iso-left.png)
 
-One print, no supports. A slim stem and two tapered legs, leaning the screen back 20°.
-The legs rise 18 mm up the stem to brace it, then taper to 4 mm at the rear tips.
-They stay supported by the print bed, with an open channel between them for the cable.
+One print, no supports. Two straight diamond-section struts leave the stem 24 mm
+above the desk and run down, back and outward to 9 mm pads. There is open space
+under each strut. Short front toes keep the stand stable when pulled forward.
+The screen still leans back 20°.
 
 ![head-on](preview/stand-headon-front.png)
 
@@ -25,15 +26,15 @@ They stay supported by the print bed, with an open channel between them for the 
   the port. The slot's front wall stops the plug, and the plug stops the board, so the
   board can't come out while it's plugged in.
 - The slot is open at the back, so the cable drops out behind the stem and runs back
-  along the desk between the legs. A 4 mm cable stays clear of the feet.
+  along the desk between the legs. A 6 mm desk cable corridor stays clear of the feet.
 
 | File | Orientation | Notes |
 |---|---|---|
 | `out/stand.stl` | as exported: standing on its legs | no supports; a 5 mm brim helps, since it's tall on small feet |
 
-PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 16.6 cm³. Size 84.2 × 57.5 mm
+PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 11.4 cm³. Size 89.0 × 67.5 mm
 on the desk, stand 77 mm tall, screen top 81.5 mm up. Estimated printed mass is
-12.4 g plus the 25 g board, using an effective plastic density of 0.75 g/cm³.
+8.6 g plus the 25 g board, using an effective plastic density of 0.75 g/cm³.
 
 Printing upright puts the round pocket on its side. Instead of a roof, the ring is
 open across the top (90°, hidden behind the glass), and everything under the ring
@@ -56,29 +57,30 @@ is centered by its body in the pocket: if it's too tight or loose, change `CLEAR
 (0.30 mm) in `case.py`; both stands use it. To move the ring further inside the glass
 edge, lower `R_OUT` in `stand.py` (the run fails if the ledge drops under 1 mm).
 
-The wider/longer stance and lower centre of mass improve the conservative tipping
-estimates from 24°/27°/22° to 30°/34°/26° forward/backward/sideways. A higher leg
-attachment mainly braces the stem. The larger desk contact area supplies most of
-the tipping improvement. See [the research and seven-layout sweep](STABILITY.md).
+The rear pad centres sit 54 mm behind the stem's front origin and 40 mm either
+side. The struts are 7 mm wide and 8.34 mm tall in vertical section, with lower
+faces at 50° across the leg. These pointed undersides print without support even
+though the legs descend at a shallow angle. The pads are 2.5 mm tall with a
+0.8 mm top chamfer. Front toes reach 9 mm from their roots; removing them reduced
+forward and sideways stability in the initial trial.
 
-This is still a light stand. Estimated sustained forces to tip it are 0.251 N
-pressing normally into the glass centre, 0.149 N pulling the opposite way, and
-0.157 N swiping sideways at the glass edge. Ordinary taps can reach 0.5 N, so
-these changes do not make it safe against every touch. Brief taps, cable drag,
-friction and print settings change real behavior; no physical test has been run.
+Compared with the solid fins, conservative tipping angles improve from
+29.5°/33.6°/25.8° to 32.0°/34.2°/27.1° forward/backward/sideways. Estimated forces
+to tip are 0.266 N pressing into the glass, 0.159 N pulling forward, and 0.160 N
+swiping sideways. This remains a very light stand; ordinary taps can exceed those
+sustained-force thresholds. See [the reproducible sweep and assumptions](STABILITY.md).
 
-Optional thin rubber or silicone strips under both front toes and both rear tips
-help with sliding and vibration. Keep their thickness equal so the stand does not
-rock. Rubber grip alone does not prevent tipping. Removable mounting putty can
-restrain the stand for frequent touch use. Added low metal weight is another
-option for a future base, but this model has no ballast cavity or print pause.
+Thin rubber or silicone under every contact can reduce sliding. Keep thickness
+equal under the front toes, stem and rear pads so the stand does not rock.
+Grip alone does not prevent tipping. No physical print, stiffness or adhesion test
+has been run. A brim is advisable around the separated rear pads.
 
-Change `TILT_DEG`, `LEG_SPLAY`, `LEG_LEN`, `LEG_H0` or `LEG_FRONT` in `stand.py`
-and run it again. It checks that the board and plug fit, and reports overhangs,
-tipping angles and press/pull/swipe forces. Friction values in the output are
-illustrative assumptions, not measured PLA-on-desk or silicone-on-desk values.
-Run `cad/.venv/bin/python cad/stability_sweep.py` for the reproducible comparison
-and the extra cable, plug-travel, connected-solid and printable-leg checks.
+Change `LEG_ATTACH`, `LEG_BACK`, `LEG_OUT`, `LEG_W`, `LEG_V_DEG`, `FOOT_D`,
+`FOOT_H` or `FRONT_TOE` in `stand.py` and regenerate. The script checks board,
+plug and 6 mm desk cable clearance and reports overhangs and stability.
+Run `cad/.venv/bin/python cad/stability_sweep.py` for the before/after comparison,
+full plug travel, connected-solid, watertight-mesh and printable-leg checks.
+Friction values are illustrative assumptions, not measured material properties.
 
 ![from behind, with the plug](preview/stand-iso-back.png)
 ![cutaway](preview/stand-section-x.png)
