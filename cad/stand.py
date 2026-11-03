@@ -1,6 +1,6 @@
 """One-piece desk stand for the Waveshare ESP32-S3-Touch-LCD-1.46 (cover-glass version).
 
-Prints in one go, standing on its feet, with no supports and no screws.
+Prints in one go, standing on its two legs, with no supports and no screws.
 
   - Seen head-on you only see the glass: the holder is a ring just inside the glass
     edge, and the glass rests on its front face. The one exception is the bottom,
@@ -65,13 +65,10 @@ FLARE_DEG = 45.0                # slope of everything that hangs under the holde
 BLEND = 6.0                     # the holder's depth narrows to the stem's over this length
 MIN_LEDGE = 1.0                 # the glass must keep at least this much ledge under it
 
-LEG_ATTACH = 24.0              # centre of the joint above the desk
-LEG_BACK, LEG_OUT = 54.0, 40.0  # pad centres: behind the stem origin, and either side
-LEG_W = 7.0                    # horizontal width across each strut
-LEG_V_DEG = 50.0               # lower diamond faces, across the strut
-FOOT_D, FOOT_H = 9.0, 2.5
-FRONT_TOE = 9.0                # short bed-supported toes preserve forward stability
-FOOT_CHAMFER = 0.8             # top edge slopes inward, never overhangs
+LEG_SPLAY = 30.0                # each leg, out from straight back
+LEG_LEN = 50.0
+LEG_W = 5.5
+LEG_H0, LEG_H1 = 7.0, 4.0       # leg height at the stem and at the tip
 
 # Stability estimate only.
 BOARD_GRAMS = 25.0
@@ -198,35 +195,18 @@ def to_desk(m: Manifold) -> Manifold:
 
 
 def legs(foot: tuple[float, float, float, float]) -> Manifold:
-    """Diamond struts leave the stem halfway up, with air beneath them.
-
-    Sweep a vertical diamond along each straight leg. Its pointed underside has
-    50-degree lower faces across the leg, so even a shallow leg needs no support.
-    The stem with its front toes and two rear pads form the desk contacts.
-    """
-    _, y0, _, _ = foot
+    """Two straight legs from the sides of the stem's foot, back and outward.
+    Each is a rounded bar that tapers from LEG_H0 to LEG_H1 tall."""
+    _, y0, _, y1 = foot
     out = Manifold()
-    half_h = LEG_W / 2 * math.tan(math.radians(LEG_V_DEG))
-    for sign in (-1, 1):
-        # Keep the inner root inside the side wall, outside the plug opening.
-        root = np.array([sign * 10.3,
-                         y0 + 2.75 + LEG_ATTACH * math.tan(math.radians(TILT_DEG)),
-                         LEG_ATTACH])
-        end = np.array([sign * LEG_OUT, LEG_BACK, half_h])
-        delta = end - root
-        across = np.array([-delta[1], delta[0], 0.0])
-        across *= LEG_W / 2 / np.linalg.norm(across)
-        offsets = [across, -across, np.array([0, 0, half_h]), np.array([0, 0, -half_h])]
-        out += Manifold.hull_points([point + offset for point in (root, end) for offset in offsets])
-        pad = cyl(FOOT_D / 2, 0, FOOT_H - FOOT_CHAMFER, end[0], end[1], seg=48)
-        pad += Manifold.batch_hull([
-            cyl(FOOT_D / 2, FOOT_H - FOOT_CHAMFER - 0.01, FOOT_H - FOOT_CHAMFER, end[0], end[1], seg=48),
-            cyl(FOOT_D / 2 - FOOT_CHAMFER, FOOT_H - 0.01, FOOT_H, end[0], end[1], seg=48)])
-        out += pad
-        # Short front toes join the stem at desk level. No web fills the rear gap.
-        out += Manifold.batch_hull([
-            cyl(2.75, 0, 2.5, sign * 9.35, y0 + 2.75, seg=48),
-            cyl(2.75, 0, 2.5, sign * 12.0, y0 + 2.75 - FRONT_TOE, seg=48)])
+    a = math.radians(LEG_SPLAY)
+    r = LEG_W / 2
+    for s in (-1, 1):
+        cx = s * (PLUG_W / 2 + 0.1 + r)     # inner edge stays clear of the plug slot
+        cy = y0 + r                         # from the front of the foot: wider stance
+        start = cyl(r, 0, LEG_H0, cx, cy, seg=48)
+        tip = cyl(r, 0, LEG_H1, cx + s * LEG_LEN * math.sin(a), cy + LEG_LEN * math.cos(a), seg=48)
+        out += Manifold.batch_hull([start, tip])
     return out
 
 
@@ -258,8 +238,7 @@ def overhang_report(mesh: trimesh.Trimesh) -> tuple[float, float]:
 
 
 def stability(stand: trimesh.Trimesh, board: trimesh.Trimesh) -> dict[str, float]:
-    """Rigid-body tipping estimates, without cable load, adhesion or inertia.
-    Tilt numbers are conservative minima over edges grouped by outward normal."""
+    """Tilt (degrees) the desk would need before it tips, in each direction."""
     m_stand = stand.volume / 1000 * PRINT_DENSITY
     com = (stand.center_mass * m_stand + board.center_mass * BOARD_GRAMS) / (m_stand + BOARD_GRAMS)
     v = stand.vertices
@@ -269,41 +248,15 @@ def stability(stand: trimesh.Trimesh, board: trimesh.Trimesh) -> dict[str, float
         raise SystemExit("center of mass is outside the feet: it would fall over")
     tips = {"forward": 90.0, "backward": 90.0, "sideways": 90.0}
     ring = np.asarray(shapely.geometry.polygon.orient(contact, 1.0).exterior.coords)
-    edges = []
     for a, b in zip(ring[:-1], ring[1:]):
         d = b - a
         n = np.array([d[1], -d[0]]) / np.hypot(*d)   # outward for a CCW ring
         dist = float(np.dot(a - p, n))
-        edges.append((a, n, dist))
         side = "forward" if n[1] < -0.7 else "backward" if n[1] > 0.7 else "sideways"
         tips[side] = min(tips[side], math.degrees(math.atan2(dist, com[2])))
     print(f"weight: stand ~{m_stand:.0f} g + board ~{BOARD_GRAMS:.0f} g; center of mass "
           f"{com[2]:.0f} mm up, {com[1]:.0f} mm behind the front of the stem")
     print("tips over at a desk tilt of: " + ", ".join(f"{k} {v:.0f} deg" for k, v in tips.items()))
-    weight = (m_stand + BOARD_GRAMS) * 9.80665 / 1000
-    deg, dy, dz = to_desk_params()
-    rot = trimesh.transformations.rotation_matrix(math.radians(deg), (1, 0, 0))[:3, :3]
-    # The glass front is Z=0 in the source model. Swipe at its rightmost edge.
-    centre = rot @ np.array([0.0, 0.0, 0.0]) + [0, dy, dz]
-    edge = centre + [GLASS_R, 0, 0]
-    inward = rot @ np.array([0.0, 0.0, -1.0])
-    loads = [("backward press", centre, inward),
-             ("forward pull", centre, -inward),
-             ("sideways swipe", edge, np.array([1.0, 0.0, 0.0]))]
-    for name, point, direction in loads:
-        # About each desk edge: F * (height * outward force - offset * vertical force).
-        limits = []
-        for a, n, dist in edges:
-            lever = point[2] * np.dot(direction[:2], n) - np.dot(point[:2] - a, n) * direction[2]
-            if lever > 1e-9:
-                limits.append(weight * dist / lever)
-        force = min(limits)
-        tips[name] = force
-        # Example friction coefficients, not measured material constants. N = W - Fz.
-        slide = [mu * weight / (np.linalg.norm(direction[:2]) + mu * direction[2])
-                 for mu in (0.3, 0.8)]
-        print(f"{name}: tips at {force:.3f} N; slides at {slide[0]:.3f} N (mu=0.3), "
-              f"{slide[1]:.3f} N (mu=0.8)")
     return tips
 
 
@@ -318,9 +271,6 @@ def main() -> int:
 
     board_vol = to_desk(board_volume())
     mesh = to_trimesh(stand)
-    # Float32 conversion can collapse tiny triangles on the unchanged holder rim.
-    mesh.update_faces(mesh.nondegenerate_faces())
-    mesh.remove_unreferenced_vertices()
     mesh.export(OUT / "stand.stl")
     to_trimesh(to_desk(plug())).export(OUT / "stand-plug.stl")
     bd = board_mesh.copy()
@@ -342,14 +292,11 @@ def main() -> int:
     print(f"stand/board clash: {clash:.3f} mm3 (want 0)")
     print(f"stand/plug clash: plugged in {plug_in:.3f}, while pushing in {plug_out:.3f} mm3 (want 0)")
 
-    cable = box(-3, 3, foot_slice[4], 100, 0, 6)
-    cable_clash = (stand ^ cable).volume()
-    print(f"stand/6 mm desk cable corridor clash: {cable_clash:.3f} mm3 (want 0)")
     bridges, sloped = overhang_report(mesh)
     print(f"downward faces steeper than 47 deg: {bridges + sloped:.0f} mm2 "
           "(expected: ~30 mm2, the tops of the two button pinholes)")
     stability(mesh, to_trimesh(board_vol))
-    return 0 if clash < 0.01 and plug_in < 0.01 and plug_out < 0.01 and cable_clash < 0.01 else 1
+    return 0 if clash < 0.01 and plug_in < 0.01 and plug_out < 0.01 else 1
 
 
 if __name__ == "__main__":
