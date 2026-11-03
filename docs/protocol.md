@@ -17,8 +17,8 @@ it for weekly reset day and time; it does not infer future daylight-saving chang
 or `stale`). `h5` and `wk` are optional. Missing or null windows mean unknown,
 never 100% remaining. A supplied window needs `left` between 0 and 100; `reset`
 is an optional Unix timestamp. `retry` and `last` are optional. Account IDs are
-short local identifiers; labels are capped at twelve ASCII characters by the
-helper. No token, full email address, domain, or API key belongs in this frame.
+short local identifiers; labels (the CLIProxyAPI note if set, else the email's
+local part) are capped at twelve ASCII characters by the helper. No token, full email address, domain, or API key belongs in this frame.
 
 The board accepts the entire snapshot atomically. Invalid messages leave the
 previous snapshot intact. It uses the supplied clock plus monotonic elapsed

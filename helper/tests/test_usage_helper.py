@@ -172,6 +172,10 @@ class UsageHelperTests(unittest.TestCase):
         self.assertEqual(uh.credential_status(past, NOW), ("ok", None))
         self.assertEqual(uh.make_label({"label": "personal-account-name"}), "personal-acc")
         self.assertEqual(uh.make_label({"email": "a.b@example.com"}), "a.b")
+        # A note set in CLIProxyAPI's panel wins over the email-based label.
+        both = {"note": " work laptop ", "label": "me@example.com", "email": "me@example.com"}
+        self.assertEqual(uh.make_label(both), "work-laptop")
+        self.assertEqual(uh.make_label({"note": "", "label": "me@example.com"}), "me")
 
     def test_claude_fixture(self):
         body = load("claude_usage.json")

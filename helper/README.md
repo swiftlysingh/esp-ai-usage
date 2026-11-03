@@ -29,8 +29,11 @@ Hardware checks confirmed that forcing both signals low before opening still
 resets this board, so the order matters. On reconnect the helper resends after
 the board's hello and closes any partial frame with a newline.
 
-The wire format has a ten-account cap and a 2000-byte limit. Labels contain only
-the local part of an account name, clipped to twelve ASCII characters. Account
+The wire format has a ten-account cap and a 2000-byte limit. Each account's label
+is its note from CLIProxyAPI's control panel if you set one (open
+http://127.0.0.1:8317/management.html, edit the credential, fill in Note), otherwise
+the part of the email before the @. Either way it's clipped to twelve ASCII
+characters, with spaces turned into dashes. Account
 quotas are polled every five minutes. Upstream errors preserve the last numbers;
 after fifteen minutes without a successful parse, they are marked stale.
 

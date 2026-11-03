@@ -204,7 +204,8 @@ def _clip_label(text: str) -> str:
 def _label_candidate(value: object) -> str:
     if not isinstance(value, str):
         return ""
-    text = value.strip()
+    # The wire line has no spaces, so "work laptop" becomes "work-laptop".
+    text = "-".join(value.split())
     if not text or _secretish(text):
         return ""
     text = text.removesuffix(".json")
@@ -216,7 +217,8 @@ def _label_candidate(value: object) -> str:
 
 
 def make_label(entry: dict) -> str:
-    for key in ("label", "email", "name", "id"):
+    # "note" is the nickname you can set per account in CLIProxyAPI's control panel.
+    for key in ("note", "label", "email", "name", "id"):
         safe = _label_candidate(entry.get(key))
         if safe:
             return safe
