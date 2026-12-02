@@ -70,6 +70,8 @@ LEG_SPLAY = 32.0                # each leg, out from straight back
 LEG_LEN = 51.0
 LEG_W = 5.5
 LEG_H0, LEG_H1 = 5.0, 3.5       # leg height at the stem and at the tip
+ROOT_R = 9.0                    # radius of the blend the legs grow out of the stem with; 0 for none
+ROOT_STEPS = 16                 # the blend is this many flat facets across
 
 # Stability estimate only.
 BOARD_GRAMS = 25.0
@@ -206,20 +208,44 @@ def rounded_post(r: float, h: float, x: float, y: float) -> Manifold:
     return cross_section(prof.intersection(shapely.box(0, 0, r, h))).revolve(48).translate((x, y, 0))
 
 
+def root(wall: Manifold, leg: Manifold) -> Manifold:
+    """Concave blend of radius ROOT_R between a leg and the stem's side wall, both convex.
+    Each step hulls the part of the wall within distance a of the leg with the part of
+    the leg within b of the wall, where a and b are where one tangent to the
+    quarter-circle fillet meets the two. Together the steps are that fillet in flat
+    facets. Hulls of convex parts stay fast, and stay out of the slot."""
+    out = Manifold()
+    for k in range(ROOT_STEPS):
+        p = math.radians(90 * (k + 0.5) / ROOT_STEPS)
+        t = ROOT_R * (math.cos(p) + math.sin(p) - 1)
+        a, b = t / math.sin(p), t / math.cos(p)
+        out += Manifold.batch_hull([wall ^ leg.minkowski_sum(Manifold.sphere(a, 24)),
+                                    leg ^ wall.minkowski_sum(Manifold.sphere(b, 24))])
+    return out
+
+
 def legs(foot: tuple[float, float, float, float]) -> Manifold:
     """Two low runners from the sides of the stem's foot, back and outward, rounded on
-    top. Each tapers from LEG_H0 to LEG_H1 tall."""
+    top. Each tapers from LEG_H0 to LEG_H1 tall and grows out of the stem's side wall
+    through a ROOT_R blend."""
     _, y0, _, y1 = foot
     out = Manifold()
     a = math.radians(LEG_SPLAY)
     r = LEG_W / 2
+    lean = math.tan(math.radians(TILT_DEG))
+    stem = to_desk(stem_piece(FOOT_Y - 25, FOOT_Y + 25))
     for s in (-1, 1):
         cx = s * (PLUG_W / 2 + 0.1 + r)     # inner edge stays clear of the plug slot
-        # start far enough back that the leg's top stays behind the stem's sloping front face
-        cy = y0 + r + LEG_H0 * math.tan(math.radians(TILT_DEG))
-        start = rounded_post(r, LEG_H0, cx, cy)
-        tip = rounded_post(r, LEG_H1, cx + s * LEG_LEN * math.sin(a), cy + LEG_LEN * math.cos(a))
-        out += Manifold.batch_hull([start, tip])
+        cy = y0 + r
+        # the start post leans back with the stem's front face, so the toe is flush with it
+        start = rounded_post(r, LEG_H0, 0, 0).transform([[1, 0, 0, cx], [0, 1, lean, cy], [0, 0, 1, 0]])
+        tip = rounded_post(r, LEG_H1, cx + s * LEG_LEN * math.sin(a),
+                           cy + LEG_H0 * lean + LEG_LEN * math.cos(a))
+        leg = Manifold.batch_hull([start, tip])
+        out += leg
+        if ROOT_R > 0:
+            x0, x1 = sorted((s * PLUG_W / 2, s * 100))   # the side wall beside the slot
+            out += root(stem ^ box(x0, x1, -100, 100, 0, 100), leg)
     return out
 
 
@@ -281,6 +307,9 @@ def main() -> int:
 
     foot_slice = (body ^ box(-200, 200, -200, 200, 0, 0.5)).bounding_box()
     stand = body + legs((foot_slice[0], foot_slice[1], foot_slice[3], foot_slice[4]))
+    # where blend faces land exactly on other faces, the STL gets edges shared by 4 faces;
+    # merging those 1 µm slivers keeps it watertight
+    stand = stand.simplify(0.001)
 
     board_vol = to_desk(board_volume())
     mesh = to_trimesh(stand)
@@ -304,12 +333,17 @@ def main() -> int:
     plug_out = (stand ^ to_desk(plug(PLUG_TRAVEL - 1.0))).volume()
     print(f"stand/board clash: {clash:.3f} mm3 (want 0)")
     print(f"stand/plug clash: plugged in {plug_in:.3f}, while pushing in {plug_out:.3f} mm3 (want 0)")
+    # 6 mm square on the desk, from the back of the slot's front wall (at its top) to the leg tips
+    t = math.radians(TILT_DEG)
+    y_slot = (STEM_Z1 - USB_Z - PLUG_H / 2) / math.cos(t) + 6 * math.tan(t)
+    cable = (stand ^ box(-3, 3, y_slot, sb[4], 0, 6)).volume()
+    print(f"cable path: {cable:.3f} mm3 in a 6 mm channel from the slot back to the leg tips (want 0)")
 
     bridges, sloped = overhang_report(mesh)
     print(f"downward faces steeper than 47 deg: {bridges + sloped:.0f} mm2 "
           "(expected: ~30 mm2, the tops of the two button pinholes)")
     stability(mesh, to_trimesh(board_vol))
-    return 0 if clash < 0.01 and plug_in < 0.01 and plug_out < 0.01 else 1
+    return 0 if max(clash, plug_in, plug_out, cable) < 0.01 else 1
 
 
 if __name__ == "__main__":
