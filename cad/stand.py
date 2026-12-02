@@ -59,6 +59,7 @@ STEM_ROUND = 1.5                # radius on the stem's long edges
 
 R_OUT = GLASS_R - 0.3           # holder radius: 0.3 mm inside the glass edge, so it's hidden
 CHIN_WALL = 1.2                 # wall around the parts of the board that stick out past the glass
+NECK_R = 10.0                   # the 45 deg shoulders under the glass curve into the stem at this radius
 OPEN_TOP = 45.0                 # the ring is open this many degrees either side of 12 o'clock
 FLARE_DEG = 45.0                # slope of everything that hangs under the holder (the limit
                                 # at a 20 deg tilt is about 41 deg)
@@ -106,6 +107,8 @@ def holder_outline(behind) -> tuple[object, float]:
                          behind.buffer(CHIN_WALL, quad_segs=8),
                          column(-60, 0)])
     out = supported(shape)
+    # a closing only fills inside corners: here, the creases between the shoulders and the stem
+    out = out.buffer(NECK_R, quad_segs=32).buffer(-NECK_R, quad_segs=32)
     extra = [p for p in polys_of(out.difference(column(-100, 0).buffer(0.05))) if p.area > 0.01]
     y_low = min(p.bounds[1] for p in extra)
     return out.intersection(shapely.box(-100, y_low, 100, 100)), y_low
@@ -126,7 +129,8 @@ def report_outline(outline, behind) -> None:
     chin = outline.difference(glass.buffer(0.2))
     x0, _, x1, _ = chin.bounds
     print(f"head-on: outside the glass only the chin and stem, {x1 - x0:.1f} mm wide 0.2 mm below the glass, "
-          f"up to {past.max():.1f} mm past its edge ({beside.area:.0f} mm2 beside the stem)")
+          f"up to {past.max():.1f} mm past its edge where the neck meets the stem "
+          f"({beside.area:.0f} mm2 beside the stem)")
     # ledge under the glass, away from the chin and the open top
     ring = shapely.Point(0, 0).buffer(R_OUT, quad_segs=64).difference(open_top())
     ring = ring.difference(shapely.box(-100, -100, 100, -12))
