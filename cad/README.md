@@ -16,8 +16,7 @@ desk, and two low legs rounded on top, leaning the screen back 20°.
 - Head-on you see only the glass. The holder is a ring 0.3 mm inside the glass edge,
   and the glass rests on its front face. At the bottom, the board itself (USB port and
   the display's flex tab) sticks out up to 1.8 mm past the glass, so a small chin
-  covers it and runs into the stem. That chin reaches 2.8 mm past the glass edge
-  where it meets the stem.
+  covers it and curves into the stem.
 - The board drops into the holder from the front.
 - The USB-C plug goes into a slot under the screen **from behind** and pushes up into
   the port. The slot's front wall stops the plug, and the plug stops the board, so the

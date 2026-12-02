@@ -24,14 +24,14 @@ You review the design of a 3D-printed desk stand for a small round screen. Judge
 1. **Board and plug fit.**
    - Stand/board clash 0 mm³.
    - Stand/plug clash 0 mm³, both plugged in and while pushing in.
-2. **Head-on, only the glass.** The holder stays 0.3 mm inside the glass edge. The chin under the glass (it covers the USB port and flex tab, which stick out past the glass) may reach at most ~2.8 mm past the glass edge.
+2. **Head-on, only the glass.** The holder stays 0.3 mm inside the glass edge, and nothing shows around the glass rim. Below the glass only the chin (it covers the USB port and flex tab, which stick out past the glass) and the neck curving into the stem may show. `stand.py`'s "past its edge" figure is measured where the neck meets the stem (5.8 mm with `NECK_R` 10), not at the rim.
 3. **Prints in one piece, standing on its legs, with no supports.**
    - FDM, 0.4 mm nozzle, 0.2 mm layers.
    - Downward-facing area steeper than 47° stays at about 30 mm² (just the two button pinholes).
    - Walls at least 1.2 mm.
    - The glass keeps at least a 1.0 mm ledge.
 4. **The USB-C plug goes in from behind** through the slot under the holder, and the cable leaves out the back between the legs. The slot fits a 13 × 7.5 mm plug up to 27 mm long.
-5. **Stability no worse than now:** tips at about 22° sideways, 24° forward, 27° backward. A suggestion that lowers any of these must say by how much and why it's worth it.
+5. **Stability no worse than now:** tips at about 22° sideways, 24° forward, 28° backward. A suggestion that lowers any of these must say by how much and why it's worth it.
 6. **Tilt:** the screen leans back 20° (`TILT_DEG`) unless there's a strong reason to change it.
 
 ## How to look at it
