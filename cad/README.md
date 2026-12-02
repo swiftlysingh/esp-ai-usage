@@ -9,7 +9,8 @@ glass fully exposed.
 ![one-piece stand](preview/stand-iso-left.png)
 
 One print, no supports. A slim stem that runs flush with the ring's front down to the
-desk, and two low legs rounded on top, leaning the screen back 20°.
+desk, and two low legs rounded on top that grow out of the stem through a smooth root
+blend, leaning the screen back 20°.
 
 ![head-on](preview/stand-headon-front.png)
 
@@ -28,7 +29,7 @@ desk, and two low legs rounded on top, leaning the screen back 20°.
 |---|---|---|
 | `out/stand.stl` | as exported: standing on its legs | no supports; a 5 mm brim helps, since it's tall on small feet |
 
-PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 11 cm³. Size 78 × 51 mm on the
+PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 12 cm³. Size 78 × 51 mm on the
 desk, screen top 81 mm up.
 
 Printing upright puts the round pocket on its side. Instead of a roof, the ring is
@@ -52,7 +53,7 @@ is centered by its body in the pocket: if it's too tight or loose, change `CLEAR
 (0.30 mm) in `case.py`; both stands use it. To move the ring further inside the glass
 edge, lower `R_OUT` in `stand.py` (the run fails if the ledge drops under 1 mm).
 
-It weighs about 33 g with the board, so a hard sideways swipe on the screen can tip
+It weighs about 34 g with the board, so a hard sideways swipe on the screen can tip
 it over (it tips at about 22° sideways). The pages change on their own, so you rarely need
 to swipe; a dab of Blu Tack under each leg tip stops it moving.
 
