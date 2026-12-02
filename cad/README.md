@@ -8,7 +8,8 @@ glass fully exposed.
 
 ![one-piece stand](preview/stand-iso-left.png)
 
-One print, no supports. A slim stem and two legs, leaning the screen back 20°.
+One print, no supports. A slim stem that runs flush with the ring's front down to the
+desk, and two low legs rounded on top, leaning the screen back 20°.
 
 ![head-on](preview/stand-headon-front.png)
 
@@ -28,8 +29,8 @@ One print, no supports. A slim stem and two legs, leaning the screen back 20°.
 |---|---|---|
 | `out/stand.stl` | as exported: standing on its legs | no supports; a 5 mm brim helps, since it's tall on small feet |
 
-PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 11 cm³. Size 74 × 49 mm on the
-desk, screen top 82 mm up.
+PLA or PETG, 0.2 mm layers, 3 walls, 20% infill, about 11 cm³. Size 78 × 51 mm on the
+desk, screen top 81 mm up.
 
 Printing upright puts the round pocket on its side. Instead of a roof, the ring is
 open across the top (90°, hidden behind the glass), and everything under the ring

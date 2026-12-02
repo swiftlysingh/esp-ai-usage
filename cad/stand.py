@@ -39,8 +39,8 @@ from shapely.ops import unary_union
 
 import case
 from case import (BACK_Z, BOARD_SLICES, BUTTON_HOLE, BUTTONS, CAVITY_BOTTOM, GLASS_BOTTOM,
-                  GLASS_R, OUT, SLICE_STEP, USB_FACE_Y, USB_Z, box, cyl, polys_of, pocket_bands,
-                  slab, to_trimesh)
+                  GLASS_R, OUT, SLICE_STEP, USB_FACE_Y, USB_Z, box, cross_section, cyl, polys_of,
+                  pocket_bands, slab, to_trimesh)
 
 # --- parameters (mm, degrees) -------------------------------------------------
 TILT_DEG = 20.0                 # screen leans back this much on the desk
@@ -48,27 +48,27 @@ TILT_DEG = 20.0                 # screen leans back this much on the desk
 PLUG_W, PLUG_H = 13.0, 7.5      # slot for the plug body; most are about 12 x 6.5
 PLUG_LEN = 27.0                 # longest rigid plug body (overmold + hard strain relief)
 PLUG_TRAVEL = 6.6 + 1.0         # USB-C insertion depth plus margin: the plug slides up this far
-SIDE_WALL, FRONT_WALL = 2.0, 2.2
+Z_FRONT = GLASS_BOTTOM - 0.05   # front face of the holder; the glass rests on it
+SIDE_WALL = 2.0
 STEM_W = PLUG_W + 2 * SIDE_WALL
 STEM_Z0 = USB_Z - PLUG_H / 2 - 0.7          # back edge of the side walls
-STEM_Z1 = USB_Z + PLUG_H / 2 + FRONT_WALL   # front face of the stem
+STEM_Z1 = Z_FRONT               # stem front flush with the holder's: one straight line to the desk
 SLOT_END_Y = USB_FACE_Y - PLUG_LEN - PLUG_TRAVEL
 FOOT_Y = SLOT_END_Y - 6.0       # board-frame Y where the stem's front face meets the desk
 STEM_ROUND = 1.5                # radius on the stem's long edges
 
 R_OUT = GLASS_R - 0.3           # holder radius: 0.3 mm inside the glass edge, so it's hidden
-Z_FRONT = GLASS_BOTTOM - 0.05   # front face of the holder; the glass rests on it
 CHIN_WALL = 1.2                 # wall around the parts of the board that stick out past the glass
 OPEN_TOP = 45.0                 # the ring is open this many degrees either side of 12 o'clock
 FLARE_DEG = 45.0                # slope of everything that hangs under the holder (the limit
                                 # at a 20 deg tilt is about 41 deg)
-BLEND = 6.0                     # the holder's depth narrows to the stem's over this length
+BLEND = 20.0                    # the holder's back steps in to the stem's over this length
 MIN_LEDGE = 1.0                 # the glass must keep at least this much ledge under it
 
-LEG_SPLAY = 30.0                # each leg, out from straight back
-LEG_LEN = 50.0
+LEG_SPLAY = 32.0                # each leg, out from straight back
+LEG_LEN = 51.0
 LEG_W = 5.5
-LEG_H0, LEG_H1 = 7.0, 4.0       # leg height at the stem and at the tip
+LEG_H0, LEG_H1 = 5.0, 3.5       # leg height at the stem and at the tip
 
 # Stability estimate only.
 BOARD_GRAMS = 25.0
@@ -154,7 +154,7 @@ def body_board_frame(board: trimesh.Trimesh) -> Manifold:
     report_outline(outline, behind)
 
     body = slab(outline, BACK_Z, Z_FRONT)
-    # below the holder the stem is thinner (front to back): taper over BLEND
+    # below the holder the stem is shallower at the back (the fronts are flush): taper over BLEND
     body += Manifold.batch_hull([slab(column(y_low, y_low + 0.1), BACK_Z, Z_FRONT),
                                  stem_piece(y_low - BLEND - 0.1, y_low - BLEND)])
     body += stem_piece(FOOT_Y - 25, y_low - BLEND)
@@ -194,18 +194,27 @@ def to_desk(m: Manifold) -> Manifold:
     return m.rotate((deg, 0, 0)).translate((0, dy, dz))
 
 
+def rounded_post(r: float, h: float, x: float, y: float) -> Manifold:
+    """Vertical post r x h whose top edge is rounded like the stem's (STEM_ROUND)."""
+    t = STEM_ROUND
+    prof = unary_union([shapely.box(0, 0, r - t, h), shapely.box(0, 0, r, h - t),
+                        shapely.Point(r - t, h - t).buffer(t, quad_segs=8)])
+    return cross_section(prof.intersection(shapely.box(0, 0, r, h))).revolve(48).translate((x, y, 0))
+
+
 def legs(foot: tuple[float, float, float, float]) -> Manifold:
-    """Two straight legs from the sides of the stem's foot, back and outward.
-    Each is a rounded bar that tapers from LEG_H0 to LEG_H1 tall."""
+    """Two low runners from the sides of the stem's foot, back and outward, rounded on
+    top. Each tapers from LEG_H0 to LEG_H1 tall."""
     _, y0, _, y1 = foot
     out = Manifold()
     a = math.radians(LEG_SPLAY)
     r = LEG_W / 2
     for s in (-1, 1):
         cx = s * (PLUG_W / 2 + 0.1 + r)     # inner edge stays clear of the plug slot
-        cy = y0 + r                         # from the front of the foot: wider stance
-        start = cyl(r, 0, LEG_H0, cx, cy, seg=48)
-        tip = cyl(r, 0, LEG_H1, cx + s * LEG_LEN * math.sin(a), cy + LEG_LEN * math.cos(a), seg=48)
+        # start far enough back that the leg's top stays behind the stem's sloping front face
+        cy = y0 + r + LEG_H0 * math.tan(math.radians(TILT_DEG))
+        start = rounded_post(r, LEG_H0, cx, cy)
+        tip = rounded_post(r, LEG_H1, cx + s * LEG_LEN * math.sin(a), cy + LEG_LEN * math.cos(a))
         out += Manifold.batch_hull([start, tip])
     return out
 

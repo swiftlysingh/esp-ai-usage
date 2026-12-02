@@ -439,6 +439,8 @@ def render_pyvista(parts, views, size, prefix, focus=None, scale=None):
                 pass
         for view in views:
             plotter.clear()
+            # clear() also removes every light (pyvista 0.49), which renders the parts flat
+            plotter.enable_lightkit()
             plotter.set_background(BG)
             pieces = _view_pieces(parts, view, shaded=True)
             drawn = [piece["mesh"] for piece in pieces if piece["mesh"].n_cells]
