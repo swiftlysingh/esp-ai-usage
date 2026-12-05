@@ -124,12 +124,7 @@ static void scenario(const char *name, const char *line, int64_t advance_s)
     sim_now_us += advance_s * 1000000LL;
     tick(NULL);
     int pages = page_count() ? page_count() : 1;
-    for (int style = 0; style < 2; ++style) {
-        ui_set_overview_style(style);
-        char variant[128];
-        snprintf(variant, sizeof(variant), "%s%s", name, style ? "-week" : "");
-        for (int p = 0; p < pages; ++p) shoot_page(variant, p);
-    }
+    for (int p = 0; p < pages; ++p) shoot_page(name, p);
 }
 
 int main(int argc, char **argv)
@@ -174,19 +169,29 @@ int main(int argc, char **argv)
     scenario("13-no-tz",
              "{\"v\":1,\"now\":1793584980,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
     scenario("14-minutes", "{\"v\":1,\"now\":1793584980,\"tz\":3600,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"st\":\"ok\",\"h5\":{\"left\":100,\"reset\":1793591100},\"wk\":{\"left\":100,\"reset\":1793899800}}]}", 0);
+    /* Two Antigravity accounts: one row per quota group, and one account has only Gemini. */
+    scenario("15-antigravity",
+             "{\"v\":1,\"now\":1793584980,\"tz\":-28800,\"accounts\":[{\"id\":\"a\",\"p\":\"claude\",\"label\":\"work\",\"h5\":{\"left\":72,\"reset\":1793591100},\"wk\":{\"left\":55,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"b\",\"p\":\"codex\",\"label\":\"main\",\"h5\":{\"left\":88,\"reset\":1793591100},\"wk\":{\"left\":41,\"reset\":1793930400},\"st\":\"ok\"},{\"id\":\"c-gemini\",\"p\":\"antigravity\",\"label\":\"experimental\",\"g\":\"Gemini\",\"h5\":{\"left\":100,\"reset\":1793591100},\"wk\":{\"left\":0,\"reset\":1793930400},\"st\":\"ok\",\"last\":true},{\"id\":\"c-claudegpt\",\"p\":\"antigravity\",\"label\":\"experimental\",\"g\":\"Claude+GPT\",\"h5\":{\"left\":99},\"wk\":{\"left\":3,\"reset\":1793902400},\"st\":\"ok\",\"last\":true},{\"id\":\"d-gemini\",\"p\":\"antigravity\",\"label\":\"side\",\"g\":\"Gemini\",\"h5\":{\"left\":64,\"reset\":1793591100},\"wk\":{\"left\":30,\"reset\":1793930400},\"st\":\"ok\"}]}", 0);
+    assert(data.count == 5 && data.accounts[3].provider == PROVIDER_ANTIGRAVITY && !strcmp(data.accounts[3].group, "Claude+GPT"));
+    assert(!data.accounts[0].group[0]);
+    /* A group that is present must be a non-empty string; the old snapshot stays. */
+    assert(!model_receive("{\"v\":1,\"now\":1793584980,\"accounts\":[{\"id\":\"a\",\"p\":\"antigravity\",\"label\":\"x\",\"g\":\"\",\"st\":\"ok\"}]}"));
+    assert(!model_receive("{\"v\":1,\"now\":1793584980,\"accounts\":[{\"id\":\"a\",\"p\":\"antigravity\",\"label\":\"x\",\"g\":7,\"st\":\"ok\"}]}"));
+    assert(!model_receive("{\"v\":1,\"now\":1793584980,\"accounts\":[{\"id\":\"a\",\"p\":\"gemini\",\"label\":\"x\",\"st\":\"ok\"}]}"));
+
     /* Exercise the real event callback and tick-driven countdown without a board. */
     page = 0;
-    ui_set_overview_style(false);
-    lv_obj_send_event(lv_screen_active(), LV_EVENT_LONG_PRESSED, NULL);
-    assert(week_style && page == 0);
+    draw();
     lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
     assert(page == 1);
+    tick(NULL);
+    assert(page == 1 && data.count == 5);
     char before[96];
     snprintf(before, sizeof(before), "%s", lv_label_get_text(reset_h5));
     sim_now_us += 61 * 1000000LL;
     last_page_us = sim_now_us;
     tick(NULL);
     assert(strcmp(before, lv_label_get_text(reset_h5)) != 0);
-    puts("verified overview long press, page navigation, and live countdown");
+    puts("verified antigravity rows, page navigation, and live countdown");
     return 0;
 }

@@ -1,0 +1,50 @@
+{
+  "description": "Quota summary for the example project",
+  "groups": [
+    {
+      "displayName": "Gemini Models",
+      "description": "Gemini usage",
+      "buckets": [
+        {
+          "bucketId": "gemini-weekly",
+          "displayName": "Weekly Limit Remaining",
+          "window": "weekly",
+          "remainingFraction": 0,
+          "resetTime": "2026-11-08T22:17:46Z"
+        },
+        {
+          "bucketId": "gemini-5h",
+          "displayName": "Five Hour Limit Remaining",
+          "window": "5h",
+          "remainingFraction": 1,
+          "resetTime": "2026-11-02T01:02:27Z"
+        },
+        {
+          "bucketId": "gemini-daily",
+          "displayName": "Daily Limit Remaining",
+          "window": "daily",
+          "remainingFraction": 0.5,
+          "resetTime": "2026-11-02T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "displayName": "Claude and GPT models",
+      "description": "Third-party models",
+      "buckets": [
+        {
+          "bucketId": "3p-weekly",
+          "window": "weekly",
+          "remainingFraction": 0.038859762,
+          "resetTime": "2026-11-08T03:34:11Z"
+        },
+        {
+          "bucketId": "3p-5h",
+          "window": "5h",
+          "remainingFraction": 0.999,
+          "resetTime": null
+        }
+      ]
+    }
+  ]
+}

@@ -92,14 +92,19 @@ bool model_receive(const char *line)
         usage_account_t *a = &next.accounts[next.count];
         const cJSON *provider = cJSON_GetObjectItemCaseSensitive(row, "p");
         const cJSON *status = cJSON_GetObjectItemCaseSensitive(row, "st");
+        const cJSON *group = cJSON_GetObjectItemCaseSensitive(row, "g");
         valid = cJSON_IsObject(row) && cJSON_IsString(provider) &&
-                (!strcmp(provider->valuestring, "claude") || !strcmp(provider->valuestring, "codex")) &&
+                (!strcmp(provider->valuestring, "claude") || !strcmp(provider->valuestring, "codex") ||
+                 !strcmp(provider->valuestring, "antigravity")) &&
+                (!group || copy_string(a->group, sizeof(a->group), group)) &&
                 copy_string(a->id, sizeof(a->id), cJSON_GetObjectItemCaseSensitive(row, "id")) &&
                 copy_string(a->label, sizeof(a->label), cJSON_GetObjectItemCaseSensitive(row, "label")) &&
                 window_parse(cJSON_GetObjectItemCaseSensitive(row, "h5"), &a->h5) &&
                 window_parse(cJSON_GetObjectItemCaseSensitive(row, "wk"), &a->wk) && cJSON_IsString(status);
         if (!valid) goto done;
-        a->claude = !strcmp(provider->valuestring, "claude");
+        a->provider = !strcmp(provider->valuestring, "claude") ? PROVIDER_CLAUDE
+                      : !strcmp(provider->valuestring, "codex") ? PROVIDER_CODEX
+                                                                 : PROVIDER_ANTIGRAVITY;
         if (!strcmp(status->valuestring, "ok")) a->status = STATUS_OK;
         else if (!strcmp(status->valuestring, "cooldown")) a->status = STATUS_COOLDOWN;
         else if (!strcmp(status->valuestring, "error")) a->status = STATUS_ERROR;

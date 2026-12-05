@@ -12,14 +12,12 @@
 #define BG 0x000000
 #define AMBER 0xf2c46d
 #define RED 0xf17878
-#define PER_OVERVIEW 4
 LV_FONT_DECLARE(font_digits_88);
-LV_FONT_DECLARE(font_digits_56);
 
 static usage_model_t data;
 static int page;
 static uint32_t revision;
-static bool offline, week_style;
+static bool offline;
 static int64_t last_page_us;
 static lv_obj_t *reset_h5, *reset_wk;
 
@@ -37,25 +35,23 @@ static lv_obj_t *label(const char *str, int x, int y, int width, const lv_font_t
     return obj;
 }
 
-static int overview_pages(void) { return (data.count + PER_OVERVIEW - 1) / PER_OVERVIEW; }
-static int page_count(void) { return overview_pages() + data.count; }
-static int provider_count(bool claude)
-{
-    int n = 0;
-    for (int i = 0; i < data.count; ++i) n += data.accounts[i].claude == claude;
-    return n;
-}
+static int page_count(void) { return data.count; }
 
 static uint32_t account_color(int index, bool week)
 {
-    static const uint32_t claude[] = {0xe0784f, 0xf2a57f, 0xc25a35};
-    static const uint32_t codex[] = {0x19c39c, 0x6fe0c3, 0x0e9c7c};
+    /* Bright, light, deep per provider; weekly rings use a darker base shade. */
+    static const uint32_t shades[][3] = {
+        [PROVIDER_CLAUDE] = {0xe0784f, 0xf2a57f, 0xc25a35},
+        [PROVIDER_CODEX] = {0x19c39c, 0x6fe0c3, 0x0e9c7c},
+        [PROVIDER_ANTIGRAVITY] = {0x5b8def, 0x9ab8f5, 0x3d6fd6},
+    };
+    static const uint32_t week_base[] = {[PROVIDER_CLAUDE] = 0xb85f3e, [PROVIDER_CODEX] = 0x12927a, [PROVIDER_ANTIGRAVITY] = 0x3f6cc4};
     const usage_account_t *a = &data.accounts[index];
     int shade = 0;
-    for (int i = 0; i < index; ++i) shade += data.accounts[i].claude == a->claude;
-    uint32_t c = (a->claude ? claude : codex)[shade % 3];
+    for (int i = 0; i < index; ++i) shade += data.accounts[i].provider == a->provider;
+    uint32_t c = shades[a->provider][shade % 3];
     if (!week) return c;
-    if (!shade) return a->claude ? 0xb85f3e : 0x12927a;
+    if (!shade) return week_base[a->provider];
     return lv_color_to_u32(lv_color_mix(lv_color_hex(c), lv_color_black(), 194)) & 0xffffff;
 }
 
@@ -91,7 +87,12 @@ static void account_ring(int idx, int radius, int stroke, bool week)
 {
     const usage_account_t *a = &data.accounts[idx];
     usage_window_t w = week ? a->wk : a->h5;
-    uint32_t track = a->claude ? (week ? 0x2a1a14 : 0x3a2219) : 0x10302a;
+    static const uint32_t tracks[][2] = {
+        [PROVIDER_CLAUDE] = {0x3a2219, 0x2a1a14},
+        [PROVIDER_CODEX] = {0x10302a, 0x10302a},
+        [PROVIDER_ANTIGRAVITY] = {0x16223d, 0x111a2f},
+    };
+    uint32_t track = tracks[a->provider][week];
     if (offline || a->status != STATUS_OK) track = 0x222225;
     ring(radius, stroke, w, level_color(a, w, account_color(idx, week)), track);
 }
@@ -153,60 +154,15 @@ static void dots(void)
 {
     int n = page_count();
     int spacing = n > 10 ? 7 : 14;
-    int y = 337;
-    if (page < overview_pages()) {
-        int accounts = data.count - page * PER_OVERVIEW;
-        if (accounts > PER_OVERVIEW) accounts = PER_OVERVIEW;
-        y = accounts > 2 ? 303 : accounts == 2 ? 320 : 337;
-    }
     for (int i = 0; i < n; ++i) {
         lv_obj_t *dot = lv_obj_create(lv_screen_active());
         lv_obj_remove_style_all(dot);
         lv_obj_set_size(dot, 6, 6);
-        lv_obj_set_pos(dot, 203 + (2 * i - n + 1) * spacing / 2, y);
+        lv_obj_set_pos(dot, 203 + (2 * i - n + 1) * spacing / 2, 337);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(dot, lv_color_hex(i == page ? FG : 0x555555), 0);
         lv_obj_set_clickable(dot, false);
-    }
-}
-
-static void overview(int index)
-{
-    int first = index * PER_OVERVIEW;
-    int n = data.count - first;
-    if (n > PER_OVERVIEW) n = PER_OVERVIEW;
-    int step = week_style ? (n > 2 ? 18 : 30) : 23;
-    int stroke = week_style ? (n > 2 ? 12 : 18) : 18;
-    for (int k = 0; k < n; ++k) {
-        int r = 182 - k * step;
-        account_ring(first + k, r, stroke, false);
-        if (week_style) account_ring(first + k, r - stroke / 2 - 5, 4, true);
-    }
-    int top = n > 2 ? 142 : 155;
-    lv_obj_t *caption = label(offline ? "MAC OFFLINE" : "5-HOUR LEFT", 100, n > 2 ? 116 : 126, 212, &lv_font_montserrat_14, offline ? AMBER : MUTED);
-    lv_obj_set_style_text_letter_space(caption, 2, 0);
-    for (int k = 0; k < n; ++k) {
-        int idx = first + k;
-        const usage_account_t *a = &data.accounts[idx];
-        int width = n == 1 ? 220 : n > 2 ? 112 : 144;
-        int x = n == 1 ? 96 : n > 2 ? 94 + (k % 2) * 112 : 62 + (k % 2) * 144;
-        int y = top + (n > 2 ? k / 2 * 80 : 0);
-        char str[32];
-        bool numeric = offline || a->status == STATUS_OK || a->status == STATUS_STALE;
-        if (numeric) {
-            if (a->h5.known) snprintf(str, sizeof(str), "%d%%", a->h5.left);
-            else snprintf(str, sizeof(str), "--");
-        } else snprintf(str, sizeof(str), "%s", a->status == STATUS_COOLDOWN ? "cooling" : a->status == STATUS_SIGNIN ? "sign in" : "error");
-        label(str, x, y, width, numeric ? (n > 2 ? &lv_font_montserrat_40 : &font_digits_56) : &lv_font_montserrat_20,
-              numeric ? level_color(a, a->h5, account_color(idx, false)) : a->status == STATUS_ERROR ? RED : AMBER);
-        label(provider_count(a->claude) == 1 ? (a->claude ? "Claude" : "Codex") : a->label,
-              x, y + (n > 2 ? 40 : 53), width, &lv_font_montserrat_14, MUTED);
-        if (week_style) {
-            if (a->wk.known) snprintf(str, sizeof(str), "week %d%%", a->wk.left);
-            else snprintf(str, sizeof(str), "week --");
-            label(str, x, y + (n > 2 ? 57 : 70), width, &lv_font_montserrat_14, level_color(a, a->wk, account_color(idx, true)));
-        }
     }
 }
 
@@ -217,35 +173,28 @@ static void draw(void)
     if (!data.received || !data.count) {
         ring(180, 10, (usage_window_t){0}, DIM, 0x222225);
         label(!data.received ? "Waiting for Mac" : "No accounts yet", 66, 165, 280, &lv_font_montserrat_28, FG);
-        label(!data.received ? "Connect the USB helper" : "Add Claude or Codex\non your Mac", 76, 211, 260, &lv_font_montserrat_16, MUTED);
+        label(!data.received ? "Connect the USB helper" : "Add Claude, Codex or\nAntigravity on your Mac", 76, 211, 260, &lv_font_montserrat_16, MUTED);
         return;
     }
-    if (page < overview_pages()) overview(page);
-    else {
-        int idx = page - overview_pages();
-        const usage_account_t *a = &data.accounts[idx];
-        account_ring(idx, 180, 22, false);
-        account_ring(idx, 152, 10, true);
-        lv_obj_t *title = label(a->claude ? "CLAUDE" : "CODEX", 100, 104, 212, &lv_font_montserrat_20, offline || a->status == STATUS_STALE ? DIM : account_color(idx, false));
-        lv_obj_set_style_text_letter_space(title, 2, 0);
-        if (provider_count(a->claude) > 1) label(a->label, 106, 130, 200, &lv_font_montserrat_14, MUTED);
-        char str[16];
-        if (a->h5.known) snprintf(str, sizeof(str), "%d%%", a->h5.left);
-        else snprintf(str, sizeof(str), "--");
-        label(str, 66, 147, 280, &font_digits_88, level_color(a, a->h5, FG));
-        label(status_text(a), 76, 228, 260, &lv_font_montserrat_16,
-              offline || a->status == STATUS_OK ? MUTED : a->status == STATUS_ERROR ? RED : AMBER);
-        reset_h5 = label("", 66, 256, 280, &lv_font_montserrat_20, offline ? DIM : FG);
-        reset_wk = label("", 61, 286, 290, &lv_font_montserrat_14, level_color(a, a->wk, account_color(idx, true)));
-        update_countdowns(a);
-    }
+    static const char *titles[] = {[PROVIDER_CLAUDE] = "CLAUDE", [PROVIDER_CODEX] = "CODEX", [PROVIDER_ANTIGRAVITY] = "ANTIGRAVITY"};
+    const usage_account_t *a = &data.accounts[page];
+    account_ring(page, 180, 22, false);
+    account_ring(page, 152, 10, true);
+    lv_obj_t *title = label(titles[a->provider], 100, 104, 212, &lv_font_montserrat_20, offline || a->status == STATUS_STALE ? DIM : account_color(page, false));
+    lv_obj_set_style_text_letter_space(title, 2, 0);
+    char str[48];
+    if (a->group[0]) snprintf(str, sizeof(str), "%s • %s", a->label, a->group);
+    else snprintf(str, sizeof(str), "%s", a->label);
+    label(str, 86, 130, 240, &lv_font_montserrat_14, MUTED);
+    if (a->h5.known) snprintf(str, sizeof(str), "%d%%", a->h5.left);
+    else snprintf(str, sizeof(str), "--");
+    label(str, 66, 147, 280, &font_digits_88, level_color(a, a->h5, FG));
+    label(status_text(a), 76, 228, 260, &lv_font_montserrat_16,
+          offline || a->status == STATUS_OK ? MUTED : a->status == STATUS_ERROR ? RED : AMBER);
+    reset_h5 = label("", 66, 256, 280, &lv_font_montserrat_20, offline ? DIM : FG);
+    reset_wk = label("", 61, 286, 290, &lv_font_montserrat_14, level_color(a, a->wk, account_color(page, true)));
+    update_countdowns(a);
     dots();
-}
-
-void ui_set_overview_style(bool show_week)
-{
-    week_style = show_week;
-    draw();
 }
 
 static void change_page(int direction)
@@ -263,9 +212,6 @@ static void input(lv_event_t *event)
         lv_dir_t direction = lv_indev_get_gesture_dir(indev);
         if (direction == LV_DIR_LEFT || direction == LV_DIR_RIGHT) change_page(direction == LV_DIR_LEFT ? 1 : -1);
         lv_indev_wait_release(indev);
-    } else if (lv_event_get_code(event) == LV_EVENT_LONG_PRESSED && page < overview_pages()) {
-        ui_set_overview_style(!week_style);
-        last_page_us = esp_timer_get_time();
     } else if (lv_event_get_code(event) == LV_EVENT_SHORT_CLICKED) change_page(1);
 }
 
@@ -280,10 +226,7 @@ static void tick(lv_timer_t *timer)
     int64_t now_us = esp_timer_get_time();
     if (data.count && now_us - last_page_us >= 10000000) change_page(1);
     else if (changed) draw();
-    if (data.count && page >= overview_pages()) {
-        const usage_account_t *a = &data.accounts[page - overview_pages()];
-        update_countdowns(a);
-    }
+    if (data.count) update_countdowns(&data.accounts[page]);
 }
 
 void ui_start(void)
@@ -295,7 +238,6 @@ void ui_start(void)
     lv_obj_set_clickable(screen, true);
     lv_obj_add_event_cb(screen, input, LV_EVENT_SHORT_CLICKED, NULL);
     lv_obj_add_event_cb(screen, input, LV_EVENT_GESTURE, NULL);
-    lv_obj_add_event_cb(screen, input, LV_EVENT_LONG_PRESSED, NULL);
     last_page_us = esp_timer_get_time();
     draw();
     lv_timer_create(tick, 250, NULL);

@@ -2,16 +2,17 @@
 
 # esp-ai-usage
 
-Claude and Codex usage on a Waveshare ESP32-S3-Touch-LCD-1.46 round desk screen.
+Claude, Codex and Antigravity usage on a Waveshare ESP32-S3-Touch-LCD-1.46 round desk screen.
 The Mac reads per-account quotas through CLIProxyAPI and sends percentages and
 reset times over USB. Login tokens and management keys stay on the Mac.
 
-The screen shows an overview of the 5-hour limits and one page per account. Tap or
-swipe to switch, or let it cycle every ten seconds. Long-press the overview to
-add or hide the weekly rings. Orange is Claude, green is Codex, amber means
-less than 25% left, and red means less than 10%. Unknown windows show no value.
-Numbers turn grey when stale, and the screen reports when the helper is offline.
-Up to ten accounts fit in each USB message.
+The screen shows one page per account: the outer ring is the 5-hour limit and the
+inner ring is the weekly limit. An Antigravity account gets a page for each quota
+group (Gemini, and Claude and GPT models), because each group has its own limits.
+Tap or swipe to switch, or let it cycle every ten seconds. Orange is Claude, green
+is Codex, blue is Antigravity, amber means less than 25% left, and red means less
+than 10%. Unknown windows show no value. Numbers turn grey when stale, and the
+screen reports when the helper is offline. Up to ten pages fit in each USB message.
 
 ## On this Mac
 
@@ -25,6 +26,7 @@ Add each account with a fresh proxy login:
 ```sh
 cliproxyapi --claude-login
 cliproxyapi --codex-device-login
+cliproxyapi --antigravity-login
 ```
 
 Complete each login yourself in the browser. Repeat for additional accounts.

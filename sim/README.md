@@ -12,8 +12,8 @@ Needs the firmware to have been built once (it reuses
 `firmware/managed_components/lvgl__lvgl`) and ESP-IDF at `~/esp/esp-idf` for cJSON.
 Scenarios live at the bottom of `sim_main.c`; add one to try a new layout or state.
 
-Every scenario renders every page twice. `01-two-p0.png` is overview A
-(default, 5-hour only); `01-two-week-p0.png` is overview B (thin weekly rings).
-The detail pages are p1 and p2 in either set. Long-press any overview to toggle
-styles in RAM; `ui_set_overview_style(bool)` provides the same control to the
-simulator. One account has an overview followed by its detail page too.
+Every scenario renders each page once: `01-two-p0.png` is the first account and
+`01-two-p1.png` the second. `15-antigravity` has Claude, Codex and two Antigravity
+accounts, one with both quota groups (p2 and p3) and one with Gemini only (p4).
+The run ends by checking that bad quota groups are rejected, that a tap moves to
+the next page, and that the reset countdown ticks.

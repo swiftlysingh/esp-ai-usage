@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Push Claude and Codex usage from CLIProxyAPI to the round screen.
+"""Push Claude, Codex and Antigravity usage from CLIProxyAPI to the round screen.
 
 One compact JSON line over USB. The management key stays in the Keychain and
 is never logged. A 401 or 403 from the admin API pauses every admin call for
@@ -17,7 +17,7 @@ import os
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -30,6 +30,14 @@ CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CLAUDE_USER_AGENT = "claude-cli/2.1.280 (external, cli)"
 CODEX_USER_AGENT = "codex_cli_rs/0.76.0"
+# Same hosts and order as CLIProxyAPI's management panel.
+ANTIGRAVITY_QUOTA_URLS = (
+    "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal:retrieveUserQuotaSummary",
+    "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+)
+ANTIGRAVITY_USER_AGENT = "antigravity/hub/2.23.0 darwin/arm64"
+PROVIDER_ORDER = {"claude": 0, "codex": 1, "antigravity": 2}
 
 ESPRESSIF_VID = 0x303A
 BAUD = 115200
@@ -45,7 +53,7 @@ MAX_BACKOFF = 30 * 60
 AUTH_LOCK = 30 * 60
 SERIAL_RETRY = 5
 # Firmware USB_LINE_SIZE is 2048, including the trailing NUL, so the newline
-# frame itself must stay shorter. The account cap is separate: a stack of
+# frame itself must stay shorter. The row cap is separate: a stack of
 # unknown-window rows fits in 2000 bytes and would still be rejected.
 MAX_ACCOUNTS = 10
 LINE_LIMIT = 2000
@@ -63,6 +71,7 @@ FAKE_SPECS = (
     ("c0ffee01work0001", "claude", "work", 78, 55),
     ("c0ffee02home0002", "claude", "personal", 40, 82),
     ("c0de0003main0003", "codex", "main", 88, 41),
+    ("a9a90004goog0004", "antigravity", "google", 64, 30),
 )
 FAKE_LAST = "c0ffee01work0001"
 
@@ -92,11 +101,23 @@ class Window:
 
 
 @dataclass
+class QuotaGroup:
+    """One Antigravity quota group, such as Gemini models. Each is its own limit."""
+
+    name: str
+    h5: Window | None = None
+    wk: Window | None = None
+
+
+@dataclass
 class Account:
     auth_index: str
     provider: str
     label: str
     chatgpt_account_id: str | None = None
+    project_id: str | None = None
+    # Antigravity only; claude and codex use h5/wk.
+    groups: list[QuotaGroup] = field(default_factory=list)
     cred_status: str = "ok"
     cred_retry: int | None = None
     h5: Window | None = None
@@ -177,6 +198,19 @@ def percent_left(used: object) -> int | None:
     if not math.isfinite(value):
         return None
     return max(0, min(100, int(round(100 - value))))
+
+
+def fraction_left(remaining: object) -> int | None:
+    if isinstance(remaining, bool) or remaining is None:
+        return None
+    try:
+        value = float(remaining)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value):
+        return None
+    # Floor so the screen never overstates what's left. Round first so 0.29 is 29, not 28.
+    return math.floor(round(max(0.0, min(1.0, value)) * 100, 6))
 
 
 # Wire labels stay short and ASCII so a value cannot break the line or show a domain.
@@ -264,7 +298,7 @@ def accounts_from_credentials(payload: object, now: float) -> list[Account]:
         if isinstance(account_type, str) and account_type.strip().lower() == "api_key":
             continue
         provider = str(entry.get("provider") or entry.get("type") or "").strip().lower()
-        if provider not in ("claude", "codex"):
+        if provider not in PROVIDER_ORDER:
             continue
         auth_index = entry.get("auth_index")
         if not isinstance(auth_index, str) or not auth_index:
@@ -277,6 +311,7 @@ def accounts_from_credentials(payload: object, now: float) -> list[Account]:
                 if isinstance(raw, str) and raw.strip() and not _secretish(raw):
                     account_id = raw.strip()
                     break
+        project_id = entry.get("project_id") if provider == "antigravity" else None
         status, retry = credential_status(entry, now)
         found.append(
             Account(
@@ -284,6 +319,7 @@ def accounts_from_credentials(payload: object, now: float) -> list[Account]:
                 provider=provider,
                 label=make_label(entry),
                 chatgpt_account_id=account_id,
+                project_id=project_id.strip() if isinstance(project_id, str) and project_id.strip() else None,
                 cred_status=status,
                 cred_retry=retry,
             )
@@ -291,13 +327,16 @@ def accounts_from_credentials(payload: object, now: float) -> list[Account]:
     return found
 
 
-def _window_from_used(used: object, reset_raw: object) -> Window | None:
-    left = percent_left(used)
+def _window(left: int | None, reset_raw: object) -> Window | None:
     if left is None:
         return None
     reset_at = parse_time(reset_raw)
     reset = int(reset_at) if reset_at is not None and reset_at > 0 else None
     return Window(left, reset)
+
+
+def _window_from_used(used: object, reset_raw: object) -> Window | None:
+    return _window(percent_left(used), reset_raw)
 
 
 def _claude_window(node: object) -> Window | None:
@@ -353,6 +392,42 @@ def parse_codex_usage(body: object) -> tuple[Window | None, Window | None]:
     return h5, wk
 
 
+_ANTIGRAVITY_SLOTS = {"5h": "h5", "five-hour": "h5", "five_hour": "h5", "weekly": "wk", "week": "wk"}
+
+
+def group_name(display_name: object) -> str:
+    """Short screen name: "Claude and GPT models" becomes "Claude+GPT"."""
+    if not isinstance(display_name, str):
+        return ""
+    words = display_name.split()
+    if len(words) > 1 and words[-1].lower() == "models":
+        words.pop()
+    return _clip_label("-".join(words).replace("-and-", "+"))
+
+
+def parse_antigravity_quota(body: object) -> list[QuotaGroup]:
+    groups_raw = body.get("groups") if isinstance(body, dict) else None
+    if not isinstance(groups_raw, list):
+        return []
+    groups: list[QuotaGroup] = []
+    for number, raw in enumerate(groups_raw, 1):
+        if not isinstance(raw, dict) or not isinstance(raw.get("buckets"), list):
+            continue
+        group = QuotaGroup(group_name(raw.get("displayName")) or f"Group{number}")
+        for bucket in raw["buckets"]:
+            if not isinstance(bucket, dict):
+                continue
+            window = bucket.get("window")
+            slot = _ANTIGRAVITY_SLOTS.get(window.strip().lower()) if isinstance(window, str) else None
+            if slot is None or getattr(group, slot) is not None:
+                continue
+            setattr(group, slot, _window(fraction_left(bucket.get("remainingFraction")), bucket.get("resetTime")))
+        # A group with no 5-hour or weekly window has nothing to show.
+        if group.h5 is not None or group.wk is not None:
+            groups.append(group)
+    return groups
+
+
 def claude_headers() -> dict[str, str]:
     return {
         "Authorization": "Bearer $TOKEN$",
@@ -372,6 +447,14 @@ def codex_headers(account_id: str | None) -> dict[str, str]:
     if account_id:
         headers["ChatGPT-Account-Id"] = account_id
     return headers
+
+
+def antigravity_headers() -> dict[str, str]:
+    return {
+        "Authorization": "Bearer $TOKEN$",
+        "Content-Type": "application/json",
+        "User-Agent": ANTIGRAVITY_USER_AGENT,
+    }
 
 
 def retry_after_seconds(header: object, now: float) -> float | None:
@@ -443,7 +526,7 @@ def effective_status(account: Account, now: float, locked: bool) -> tuple[str, i
         return "error", None
     if account.upstream_signin or account.cred_status == "signin":
         return "signin", None
-    if account.cred_status == "error":
+    if account.cred_status == "error" or (account.provider == "antigravity" and not account.project_id):
         return "error", None
     if account.cred_status == "cooldown":
         return "cooldown", account.cred_retry
@@ -454,37 +537,47 @@ def effective_status(account: Account, now: float, locked: bool) -> tuple[str, i
     return "ok", None
 
 
-def account_payload(account: Account, now: float, locked: bool, last_index: str | None) -> dict:
+def account_rows(account: Account, now: float, locked: bool, last_index: str | None) -> list[dict]:
+    """One row per account, or per quota group once an Antigravity account has fetched."""
     status, retry = effective_status(account, now, locked)
     if status not in STATUSES:
         status, retry = "error", None
-    payload: dict = {
-        "id": short_id(account.auth_index),
-        "p": account.provider,
-        "label": account.label,
-    }
-    for key, window in (("h5", account.h5), ("wk", account.wk)):
-        if window is None:
-            continue
-        item = {"left": window.left}
-        if window.reset is not None:
-            item["reset"] = window.reset
-        payload[key] = item
-    payload["st"] = status
-    if status == "cooldown" and retry is not None:
-        payload["retry"] = retry
-    if last_index is not None and account.auth_index == last_index:
-        payload["last"] = True
-    return payload
+    sid = short_id(account.auth_index)
+    if account.groups:
+        parts = [
+            (f"{sid}-{''.join(ch for ch in group.name.lower() if ch.isalnum())}", group.name, group.h5, group.wk)
+            for group in account.groups
+        ]
+    else:
+        parts = [(sid, None, account.h5, account.wk)]
+    rows = []
+    for row_id, group, h5, wk in parts:
+        payload: dict = {"id": row_id, "p": account.provider, "label": account.label}
+        if group:
+            payload["g"] = group
+        for key, window in (("h5", h5), ("wk", wk)):
+            if window is None:
+                continue
+            item = {"left": window.left}
+            if window.reset is not None:
+                item["reset"] = window.reset
+            payload[key] = item
+        payload["st"] = status
+        if status == "cooldown" and retry is not None:
+            payload["retry"] = retry
+        if last_index is not None and account.auth_index == last_index:
+            payload["last"] = True
+        rows.append(payload)
+    return rows
 
 
 def render_line(accounts: list[Account], now: float, locked: bool, last_index: str | None) -> str:
-    ordered = sorted(accounts, key=lambda item: (0 if item.provider == "claude" else 1, item.label, item.auth_index))
-    overflow = len(ordered) - MAX_ACCOUNTS
+    ordered = sorted(accounts, key=lambda item: (PROVIDER_ORDER.get(item.provider, 9), item.label, item.auth_index))
+    rows = [row for item in ordered for row in account_rows(item, now, locked, last_index)]
+    overflow = len(rows) - MAX_ACCOUNTS
     if overflow > 0:
-        LOG.info("dropped %s account(s) past the %s account cap", overflow, MAX_ACCOUNTS)
-        ordered = ordered[:MAX_ACCOUNTS]
-    rows = [account_payload(item, now, locked, last_index) for item in ordered]
+        LOG.info("dropped %s row(s) past the %s row cap", overflow, MAX_ACCOUNTS)
+        rows = rows[:MAX_ACCOUNTS]
 
     def dump(items: list[dict]) -> bytes:
         body = {"v": 1, "now": int(now), "tz": time.localtime().tm_gmtoff, "accounts": items}
@@ -510,7 +603,7 @@ def render_line(accounts: list[Account], now: float, locked: bool, last_index: s
     if not usable(raw):
         raw = dump([])
     if dropped:
-        LOG.info("dropped %s account(s) to stay within %s bytes", dropped, LINE_LIMIT)
+        LOG.info("dropped %s row(s) to stay within %s bytes", dropped, LINE_LIMIT)
     return raw.decode("ascii")
 
 
@@ -520,7 +613,7 @@ def fake_accounts(now: float) -> dict[str, Account]:
     for salt, (auth_index, provider, label, base_h5, base_wk) in enumerate(FAKE_SPECS):
         phase = int(now // 30 + salt) % 14
         delta = phase if phase <= 7 else 14 - phase
-        accounts[auth_index] = Account(
+        account = Account(
             auth_index=auth_index,
             provider=provider,
             label=label,
@@ -529,6 +622,14 @@ def fake_accounts(now: float) -> dict[str, Account]:
             wk=Window(max(0, min(100, base_wk - delta)), int(now) + 4 * 24 * 60 * 60 + salt * 3600),
             fetched_at=now,
         )
+        if provider == "antigravity":
+            account.project_id = "example-project"
+            account.groups = [
+                QuotaGroup("Gemini", account.h5, account.wk),
+                QuotaGroup("Claude+GPT", Window(100 - account.h5.left, account.h5.reset), Window(12, account.wk.reset)),
+            ]
+            account.h5 = account.wk = None
+        accounts[auth_index] = account
     return accounts
 
 
@@ -600,12 +701,14 @@ class ManagementClient:
             raise
         return _decode_json(body)
 
-    def api_call(self, auth_index: str, method: str, url: str, header: dict[str, str]) -> object:
-        _status, body = self._request(
-            "POST",
-            "/v8/management/requests/api-call",
-            {"auth_index": auth_index, "method": method, "url": url, "header": header},
-        )
+    def api_call(
+        self, auth_index: str, method: str, url: str, header: dict[str, str], data: str | None = None
+    ) -> object:
+        payload = {"auth_index": auth_index, "method": method, "url": url, "header": header}
+        # The proxy forwards "data" as the raw upstream body, so it is a JSON string, not an object.
+        if data is not None:
+            payload["data"] = data
+        _status, body = self._request("POST", "/v8/management/requests/api-call", payload)
         return _decode_json(body)
 
 
@@ -810,6 +913,8 @@ class Helper:
             if previous is not None:
                 item.h5 = previous.h5
                 item.wk = previous.wk
+                item.groups = previous.groups
+                item.project_id = item.project_id or previous.project_id
                 item.fetched_at = previous.fetched_at
                 item.delay = previous.delay
                 item.next_fetch_at = previous.next_fetch_at
@@ -822,10 +927,12 @@ class Helper:
         self.ready = True
         if len(merged) != self._account_count:
             self._account_count = len(merged)
-            LOG.info("credentials: %s claude/codex account(s)", len(merged))
+            LOG.info("credentials: %s claude/codex/antigravity account(s)", len(merged))
 
         for account in self.accounts.values():
             if self.locked(now) or now < account.next_fetch_at:
+                continue
+            if account.provider == "antigravity" and not account.project_id:
                 continue
             self._fetch_one(account, now)
 
@@ -862,12 +969,14 @@ class Helper:
 
     def _fetch_one(self, account: Account, now: float) -> None:
         assert self.client is not None
-        if account.provider == "claude":
-            url, header = CLAUDE_USAGE_URL, claude_headers()
-        else:
-            url, header = CODEX_USAGE_URL, codex_headers(account.chatgpt_account_id)
         try:
-            wrapper = self.client.api_call(account.auth_index, "GET", url, header)
+            if account.provider == "antigravity":
+                wrapper = self._antigravity_call(account)
+            elif account.provider == "claude":
+                wrapper = self.client.api_call(account.auth_index, "GET", CLAUDE_USAGE_URL, claude_headers())
+            else:
+                header = codex_headers(account.chatgpt_account_id)
+                wrapper = self.client.api_call(account.auth_index, "GET", CODEX_USAGE_URL, header)
         except ManagementAuthError:
             self.lock_management(now)
             return
@@ -883,6 +992,28 @@ class Helper:
             return
         self._apply_wrapper(account, wrapper, now)
 
+    def _antigravity_call(self, account: Account) -> object:
+        """Try each quota host in order. Returns the answer to use, or raises the last failure."""
+        assert self.client is not None
+        data = json.dumps({"project": account.project_id})
+        last: object = None
+        for url in ANTIGRAVITY_QUOTA_URLS:
+            try:
+                last = self.client.api_call(account.auth_index, "POST", url, antigravity_headers(), data=data)
+            except ManagementAuthError:
+                raise
+            except (ManagementError, NetworkError) as exc:
+                last = exc
+                continue
+            status, body, _header = _unwrap_body(last)
+            if status == 429:
+                break
+            if status == 200 and isinstance(body, dict) and isinstance(body.get("groups"), list) and body["groups"]:
+                break
+        if isinstance(last, Exception):
+            raise last
+        return last
+
     def _mark_unfetched(self, account: Account, now: float) -> None:
         if account.fetched_at is None and account.failed_since is None:
             account.failed_since = now
@@ -895,30 +1026,36 @@ class Helper:
         status, body, header = _unwrap_body(wrapper)
         short = short_id(account.auth_index)
         if status == 200 and isinstance(body, dict):
-            if account.provider == "claude":
+            groups: list[QuotaGroup] = []
+            h5 = wk = None
+            if account.provider == "antigravity":
+                groups = parse_antigravity_quota(body)
+            elif account.provider == "claude":
                 h5, wk = parse_claude_usage(body)
             else:
                 h5, wk = parse_codex_usage(body)
             # An unrecognized 200 must not wipe the last numbers or look freshly fetched.
-            if h5 is None and wk is None:
+            if h5 is None and wk is None and not groups:
                 self._mark_unfetched(account, now)
                 self._backoff(account, now, None)
                 LOG.warning("quota body for %s had no windows", short)
                 return
-            account.h5, account.wk = h5, wk
+            account.h5, account.wk, account.groups = h5, wk, groups
             account.fetched_at = now
             account.failed_since = None
             account.upstream_signin = False
             account.delay = self.quota_interval
             account.next_fetch_at = now + self.quota_interval
             if LOG.isEnabledFor(logging.DEBUG):
-                LOG.debug(
-                    "account %s %s h5=%s wk=%s",
-                    short,
-                    account.provider,
-                    None if account.h5 is None else account.h5.left,
-                    None if account.wk is None else account.wk.left,
-                )
+                parts = [(f"{account.provider} {g.name}", g.h5, g.wk) for g in groups] or [(account.provider, h5, wk)]
+                for name, five, week in parts:
+                    LOG.debug(
+                        "account %s %s h5=%s wk=%s",
+                        short,
+                        name,
+                        None if five is None else five.left,
+                        None if week is None else week.left,
+                    )
             return
         if status == 429:
             self._mark_unfetched(account, now)
@@ -1114,7 +1251,7 @@ class Helper:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="usage_helper.py",
-        description="Send Claude and Codex usage to the round screen",
+        description="Send Claude, Codex and Antigravity usage to the round screen",
     )
     parser.add_argument("--fake", action="store_true", help="canned numbers, no admin API")
     parser.add_argument("--dry-run", action="store_true", help="print lines to stdout")

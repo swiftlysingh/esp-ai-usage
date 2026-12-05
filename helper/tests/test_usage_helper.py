@@ -65,11 +65,14 @@ class Scripted:
             raise self.queue
         return self.queue
 
-    def api_call(self, auth_index, method, url, header):
+    def api_call(self, auth_index, method, url, header, data=None):
         self.api_calls.append(
-            {"auth_index": auth_index, "method": method, "url": url, "header": dict(header)}
+            {"auth_index": auth_index, "method": method, "url": url, "header": dict(header), "data": data}
         )
         result = self.responses[auth_index]
+        # A list answers successive calls, one item each (Antigravity tries several hosts).
+        if isinstance(result, list):
+            result = result.pop(0)
         if isinstance(result, Exception):
             raise result
         return result
@@ -120,8 +123,14 @@ class UsageHelperTests(unittest.TestCase):
         self.assertNotIn(" ", line)
         payload = json.loads(line)
         self.assertEqual(payload["v"], 1)
-        self.assertEqual([item["p"] for item in payload["accounts"]], ["claude", "claude", "codex"])
-        self.assertEqual([item["label"] for item in payload["accounts"]], ["personal", "work", "main"])
+        self.assertEqual(
+            [item["p"] for item in payload["accounts"]],
+            ["claude", "claude", "codex", "antigravity", "antigravity"],
+        )
+        self.assertEqual(
+            [item["label"] for item in payload["accounts"]], ["personal", "work", "main", "google", "google"]
+        )
+        self.assertEqual([item.get("g") for item in payload["accounts"][3:]], ["Gemini", "Claude+GPT"])
         self.assertTrue(payload["accounts"][1]["last"])
         for item in payload["accounts"]:
             self.assertGreater(item["h5"]["reset"], payload["now"])
@@ -139,7 +148,7 @@ class UsageHelperTests(unittest.TestCase):
     def test_fake_numbers_drift(self):
         first = uh.fake_accounts(1_700_000_000)
         second = uh.fake_accounts(1_700_000_030)
-        self.assertEqual(len(first), 3)
+        self.assertEqual(len(first), 4)
         self.assertNotEqual(first["c0ffee01work0001"].h5.left, second["c0ffee01work0001"].h5.left)
 
     def test_credentials_fixture_statuses(self):
@@ -543,6 +552,12 @@ class UsageHelperTests(unittest.TestCase):
         self.assertEqual(seen["authorization"], "Bearer test-key")
         self.assertNotIn("test-key", json.dumps(seen["body"]))
 
+        data = json.dumps({"project": "example-project-111"})
+        client.api_call("idx", "POST", uh.ANTIGRAVITY_QUOTA_URLS[0], uh.antigravity_headers(), data=data)
+        # The upstream body goes over as a JSON string inside the api-call request.
+        self.assertEqual(seen["body"]["data"], data)
+        self.assertEqual(seen["body"]["header"]["User-Agent"], uh.ANTIGRAVITY_USER_AGENT)
+
         def boom(*_a):
             raise TimeoutError("timed out")
 
@@ -687,7 +702,7 @@ class UsageHelperTests(unittest.TestCase):
         self.assertTrue(port.writes[0].endswith(b"\n"))
         self.assertTrue(port.closed)
         payload = json.loads(port.writes[0])
-        self.assertEqual(len(payload["accounts"]), 3)
+        self.assertEqual(len(payload["accounts"]), 5)
 
         rom = FakePort([b"ESP-ROM:esp32s3\n"])
         helper = uh.Helper(
@@ -781,6 +796,199 @@ class UsageHelperTests(unittest.TestCase):
         self.assertIn("<key>RunAtLoad</key>", text)
         self.assertIn("esp-ai-usage-helper.log", text)
         self.assertNotIn("/Users/", text)
+
+    def test_antigravity_quota_fixture(self):
+        groups = uh.parse_antigravity_quota(load("antigravity_quota.json"))
+        self.assertEqual([group.name for group in groups], ["Gemini", "Claude+GPT"])
+        gemini, third_party = groups
+        self.assertEqual((gemini.h5.left, gemini.h5.reset), (100, int(uh.parse_time("2026-11-02T01:02:27Z"))))
+        self.assertEqual((gemini.wk.left, gemini.wk.reset), (0, int(uh.parse_time("2026-11-08T22:17:46Z"))))
+        # Floored: 3.89% left shows 3, 99.9% shows 99.
+        self.assertEqual(third_party.wk.left, 3)
+        self.assertEqual(third_party.h5.left, 99)
+        self.assertIsNone(third_party.h5.reset)
+
+        self.assertEqual(uh.fraction_left(0.29), 29)
+        self.assertEqual(uh.fraction_left(1.5), 100)
+        self.assertEqual(uh.fraction_left(-0.2), 0)
+        self.assertEqual(uh.fraction_left(1e308), 100)
+        self.assertIsNone(uh.fraction_left(None))
+        self.assertIsNone(uh.fraction_left(True))
+
+        odd = {
+            "groups": [
+                {"displayName": "Daily only", "buckets": [{"window": "daily", "remainingFraction": 0.5}]},
+                {
+                    "buckets": [
+                        {"window": "five_hour", "remainingFraction": 0.5},
+                        {"window": "Week", "remainingFraction": 0.25},
+                    ]
+                },
+                "not a group",
+            ]
+        }
+        groups = uh.parse_antigravity_quota(odd)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual((groups[0].name, groups[0].h5.left, groups[0].wk.left), ("Group2", 50, 25))
+        self.assertEqual(uh.parse_antigravity_quota({"groups": []}), [])
+        self.assertEqual(uh.parse_antigravity_quota([]), [])
+
+    def test_antigravity_group_names(self):
+        self.assertEqual(uh.group_name("Gemini Models"), "Gemini")
+        self.assertEqual(uh.group_name("Claude and GPT models"), "Claude+GPT")
+        self.assertEqual(uh.group_name("Models"), "Models")
+        self.assertEqual(uh.group_name("Very Long Experimental Models"), "Very-Long-Ex")
+        self.assertEqual(uh.group_name(None), "")
+
+    def test_antigravity_rows_ids_and_order(self):
+        accounts = uh.accounts_from_credentials(load("credentials_antigravity.json"), NOW)
+        by_id = {item.auth_index: item for item in accounts}
+        dev, side, noproj = by_id["a1a1a1a1antigravdev"], by_id["b2b2b2b2antigravside"], by_id["c3c3c3c3antigravnoproj"]
+        self.assertEqual((dev.provider, dev.label, dev.project_id), ("antigravity", "dev", "example-project-111"))
+        self.assertIsNone(noproj.project_id)
+
+        dev.groups = uh.parse_antigravity_quota(load("antigravity_quota.json"))
+        dev.fetched_at = NOW
+        side.groups = dev.groups[:1]
+        side.fetched_at = NOW
+        accounts += [
+            uh.Account("ccccdddd0codex", "codex", "main", h5=uh.Window(88, None)),
+            uh.Account("eeeeffff0claude", "claude", "work", wk=uh.Window(40, 222)),
+        ]
+        line = uh.render_line(accounts, NOW, False, "a1a1a1a1antigravdev")
+        self.assertNotIn("example-project", line)
+        self.assertNotIn("example.com", line)
+        rows = json.loads(line)["accounts"]
+        self.assertEqual(
+            [(row["p"], row["id"], row["label"], row.get("g"), row["st"]) for row in rows],
+            [
+                ("claude", "eeeeffff", "work", None, "ok"),
+                ("codex", "ccccdddd", "main", None, "ok"),
+                ("antigravity", "a1a1a1a1-gemini", "dev", "Gemini", "ok"),
+                ("antigravity", "a1a1a1a1-claudegpt", "dev", "Claude+GPT", "ok"),
+                ("antigravity", "c3c3c3c3", "noproj", None, "error"),
+                ("antigravity", "b2b2b2b2-gemini", "side", "Gemini", "ok"),
+            ],
+        )
+        self.assertEqual([row.get("last", False) for row in rows], [False, False, True, True, False, False])
+        self.assertEqual(rows[3]["wk"], {"left": 3, "reset": int(uh.parse_time("2026-11-08T03:34:11Z"))})
+        self.assertEqual(rows[3]["h5"], {"left": 99})
+        self.assertNotIn("h5", rows[4])
+
+        # Not fetched yet: one row with no group or windows, so the account still shows.
+        fresh = uh.Account("a1a1a1a1antigravdev", "antigravity", "dev", project_id="example-project-111")
+        row = json.loads(uh.render_line([fresh], NOW, False, None))["accounts"]
+        self.assertEqual(row, [{"id": "a1a1a1a1", "p": "antigravity", "label": "dev", "st": "ok"}])
+
+        # The row cap applies to rows, so groups count against it.
+        many = [
+            uh.Account(f"{index:08d}antigrav", "antigravity", f"g{index:02d}", project_id="p", groups=dev.groups)
+            for index in range(6)
+        ]
+        rows = json.loads(uh.render_line(many, NOW, False, None))["accounts"]
+        self.assertEqual(len(rows), uh.MAX_ACCOUNTS)
+        self.assertEqual(rows[-1]["id"], "00000004-claudegpt")
+
+    def test_antigravity_tries_hosts_in_order(self):
+        credentials = load("credentials_antigravity.json")
+        quota = load("antigravity_quota.json")
+        client = Scripted(
+            credentials,
+            [],
+            {
+                "a1a1a1a1antigravdev": [wrapped({"error": "boom"}, 500), wrapped({"groups": []}), wrapped(quota)],
+                "b2b2b2b2antigravside": [wrapped({"groups": quota["groups"][:1]})],
+            },
+        )
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        with self.assertLogs("esp-ai-usage", level="DEBUG") as logs:
+            helper.refresh_quotas(NOW)
+        text = "\n".join(logs.output)
+        self.assertNotIn("example-project", text)
+        self.assertNotIn("example.com", text)
+        dev_calls = [call for call in client.api_calls if call["auth_index"] == "a1a1a1a1antigravdev"]
+        self.assertEqual([call["url"] for call in dev_calls], list(uh.ANTIGRAVITY_QUOTA_URLS))
+        for call in dev_calls:
+            self.assertEqual(call["method"], "POST")
+            self.assertEqual(call["header"], uh.antigravity_headers())
+            self.assertEqual(json.loads(call["data"]), {"project": "example-project-111"})
+        side_calls = [call for call in client.api_calls if call["auth_index"] == "b2b2b2b2antigravside"]
+        self.assertEqual([call["url"] for call in side_calls], [uh.ANTIGRAVITY_QUOTA_URLS[0]])
+        # No project id: shown as an error and never fetched.
+        self.assertNotIn("c3c3c3c3antigravnoproj", {call["auth_index"] for call in client.api_calls})
+
+        dev = helper.accounts["a1a1a1a1antigravdev"]
+        self.assertEqual([group.name for group in dev.groups], ["Gemini", "Claude+GPT"])
+        self.assertEqual(dev.fetched_at, NOW)
+        self.assertEqual([group.name for group in helper.accounts["b2b2b2b2antigravside"].groups], ["Gemini"])
+        rows = json.loads(helper.render(NOW))["accounts"]
+        self.assertEqual(
+            [(row["id"], row["st"]) for row in rows],
+            [("a1a1a1a1-gemini", "ok"), ("a1a1a1a1-claudegpt", "ok"), ("c3c3c3c3", "error"), ("b2b2b2b2-gemini", "ok")],
+        )
+
+    def test_antigravity_429_stops_and_failures_fall_through(self):
+        one = {"files": [load("credentials_antigravity.json")["files"][0]]}
+        index = "a1a1a1a1antigravdev"
+        retry = load("api_call_429.json")
+        client = Scripted(one, [], {index: [retry, wrapped(load("antigravity_quota.json"))]})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        self.assertEqual(len(client.api_calls), 1)
+        account = helper.accounts[index]
+        self.assertEqual(account.groups, [])
+        self.assertEqual(account.delay, 600)
+        self.assertEqual(account.next_fetch_at, NOW + 600)
+
+        # Every host fails: the last answer decides. 403 means sign in again.
+        client = Scripted(one, [], {index: [uh.NetworkError("down"), wrapped({}, 500), load("api_call_401.json")]})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        self.assertEqual(len(client.api_calls), 3)
+        self.assertTrue(helper.accounts[index].upstream_signin)
+
+        client = Scripted(one, [], {index: [wrapped({}, 500), wrapped({}, 404), uh.NetworkError("down")]})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        self.assertEqual(len(client.api_calls), 3)
+        self.assertEqual(helper.accounts[index].delay, 600)
+        self.assertFalse(helper.accounts[index].upstream_signin)
+
+        # A refused management key is never retried on the next host.
+        client = Scripted(one, [], {index: [uh.ManagementAuthError(401), wrapped(load("antigravity_quota.json"))]})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        with self.assertLogs("esp-ai-usage", level="ERROR"):
+            helper.refresh_quotas(NOW)
+        self.assertEqual(len(client.api_calls), 1)
+        self.assertTrue(helper.locked(NOW))
+
+    def test_antigravity_groups_and_project_carry_over(self):
+        credentials = load("credentials_antigravity.json")
+        index = "a1a1a1a1antigravdev"
+        client = Scripted({"files": [credentials["files"][0]]}, [], {index: wrapped(load("antigravity_quota.json"))})
+        helper = uh.Helper(args(), client=client, clock=lambda: NOW)
+        helper.refresh_quotas(NOW)
+        groups = helper.accounts[index].groups
+        self.assertEqual(len(groups), 2)
+
+        # The next listing drops project_id; the account keeps it and its last numbers.
+        relisted = dict(credentials["files"][0])
+        del relisted["project_id"]
+        client.credentials = {"files": [relisted]}
+        client.api_calls.clear()
+        helper.refresh_quotas(NOW + 60)
+        account = helper.accounts[index]
+        self.assertEqual(client.api_calls, [])
+        self.assertEqual(account.groups, groups)
+        self.assertEqual(account.project_id, "example-project-111")
+
+        client.responses[index] = load("api_call_429.json")
+        helper.refresh_quotas(NOW + 300)
+        self.assertEqual(len(client.api_calls), 1)
+        self.assertEqual(json.loads(client.api_calls[0]["data"]), {"project": "example-project-111"})
+        self.assertEqual(helper.accounts[index].groups, groups)
+        rows = json.loads(helper.render(NOW + 300))["accounts"]
+        self.assertEqual([row["g"] for row in rows], ["Gemini", "Claude+GPT"])
 
     def test_intervals_must_be_positive(self):
         with self.assertRaises(SystemExit):
