@@ -1,6 +1,6 @@
 # Mac helper
 
-A small Python program that reads Claude and Codex usage from CLIProxyAPI on this Mac and sends one JSON line over USB to the round screen.
+A small Python program that reads Claude, Codex and Antigravity usage from CLIProxyAPI on this Mac and sends one JSON line over USB to the round screen.
 
 The board never sees a token or the management key. The key stays in the macOS Keychain (`service` `esp-ai-usage-cliproxy`, `account` `management`).
 
@@ -14,7 +14,7 @@ python3 -m venv .venv
 python3 usage_helper.py --fake --dry-run --once
 ```
 
-`--fake` sends canned numbers for two Claude accounts and one Codex account, so the screen can be built before any accounts are logged in. `--dry-run` prints the line instead of opening a serial port. `--once` does a single cycle and exits.
+`--fake` sends canned numbers for two Claude accounts, one Codex account and one Antigravity account with two quota groups, so the screen can be built before any accounts are logged in. `--dry-run` prints the line instead of opening a serial port. `--once` does a single cycle and exits.
 
 Live data, still printed instead of sent:
 
@@ -29,13 +29,28 @@ Hardware checks confirmed that forcing both signals low before opening still
 resets this board, so the order matters. On reconnect the helper resends after
 the board's hello and closes any partial frame with a newline.
 
-The wire format has a ten-account cap and a 2000-byte limit. Each account's label
+The wire format has a ten-row cap and a 2000-byte limit. Each account's label
 is its note from CLIProxyAPI's control panel if you set one (open
 http://127.0.0.1:8317/management.html, edit the credential, fill in Note), otherwise
 the part of the email before the @. Either way it's clipped to twelve ASCII
 characters, with spaces turned into dashes. Account
 quotas are polled every five minutes. Upstream errors preserve the last numbers;
 after fifteen minutes without a successful parse, they are marked stale.
+
+## Antigravity
+
+Antigravity logins carry the Google Cloud project ID CLIProxyAPI stored at login.
+The helper asks Google's Cloud Code API for the quota summary the same way
+CLIProxyAPI's management panel does: `POST v1internal:retrieveUserQuotaSummary`
+with `{"project": "<project_id>"}`, through the proxy so the token never leaves it.
+It tries `daily-cloudcode-pa.googleapis.com`, then
+`daily-cloudcode-pa.sandbox.googleapis.com`, then `cloudcode-pa.googleapis.com`,
+and stops at the first answer with quota groups. A 429 stops there and backs off.
+
+Each quota group (Gemini models, Claude and GPT models) has its own 5-hour and
+weekly limit, so each one is its own row and page, named `Gemini` or `Claude+GPT`
+on the screen. Percent left is rounded down. A login with no project ID shows as
+an error and is never polled. The project ID is never logged or sent to the screen.
 
 ## Login item
 

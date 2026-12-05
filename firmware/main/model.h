@@ -13,11 +13,13 @@ typedef struct {
 } usage_window_t;
 
 typedef enum { STATUS_OK, STATUS_COOLDOWN, STATUS_ERROR, STATUS_SIGNIN, STATUS_STALE } account_status_t;
+typedef enum { PROVIDER_CLAUDE, PROVIDER_CODEX, PROVIDER_ANTIGRAVITY } provider_t;
 
 typedef struct {
     char id[33];
     char label[25];
-    bool claude;
+    char group[13];
+    provider_t provider;
     bool last;
     account_status_t status;
     int64_t retry;

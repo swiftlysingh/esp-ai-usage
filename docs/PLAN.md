@@ -52,7 +52,7 @@ the port opens. Short keys keep parsing cheap.
 - `st`: `ok` | `cooldown` | `error` | `signin` (needs re-login) | `stale`.
 - `last`: this account served the most recent proxied request (optional).
 
-Board → Mac: one `{"hello":1,"fw":"0.1.0"}` line at boot. Nothing else needed.
+Board → Mac: one `{"hello":1,"fw":"0.2.0"}` line at boot. Nothing else needed.
 
 ## Mac helper (`helper/`)
 
@@ -128,10 +128,10 @@ sdkconfig: `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`,
 Tasks:
 - `usb_link`: `usb_serial_jtag_read_bytes` into a line buffer → cJSON → copy into a
   mutex-protected model. Sends the hello line at boot.
-- `ui`: LVGL pages: overview (5-hour ring per account; long-press adds weekly rings) + one page per account
-  (5-hour outer ring, weekly inner ring, % left, reset countdown, status badge).
-  Swipe or tap to switch; auto-cycle every 10 s. Ring colors: Claude orange, Codex green;
-  turn amber under 25% left, red under 10%.
+- `ui`: LVGL pages: one page per account row (5-hour outer ring, weekly inner ring,
+  % left, reset countdown, status badge). Antigravity sends one row per quota group.
+  Swipe or tap to switch; auto-cycle every 10 s. Ring colors: Claude orange, Codex green,
+  Antigravity blue; turn amber under 25% left, red under 10%.
 - Staleness: no line for 10 min → grey rings + "Mac helper offline".
   "Waiting for Mac…" before the first line.
 

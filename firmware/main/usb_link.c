@@ -19,7 +19,7 @@ static void reader(void *arg)
     uint8_t chunk[128];
     size_t length = 0;
     bool dropping = false;
-    reply("{\"hello\":1,\"fw\":\"0.1.0\"}\n");
+    reply("{\"hello\":1,\"fw\":\"0.2.0\"}\n");
     while (true) {
         int count = usb_serial_jtag_read_bytes(chunk, sizeof(chunk), pdMS_TO_TICKS(100));
         for (int i = 0; i < count; ++i) {
