@@ -2,9 +2,33 @@
 
 # esp-ai-usage
 
-Claude and Codex usage on a Waveshare ESP32-S3-Touch-LCD-1.46 round desk screen.
-The Mac reads per-account quotas through CLIProxyAPI and sends percentages and
-reset times over USB. Login tokens and management keys stay on the Mac.
+Use the Waveshare ESP32-S3-Touch-LCD-1.46 as a desk clock or a Claude and
+Codex usage display. Both modes use a single Mac login helper over USB.
+
+## Desk clock
+
+After flashing the firmware, run `bash helper/install.sh --clock`. The helper runs
+from `~/Library/Application Support/esp-ai-usage/clock` at login. It sends the Mac's
+time and UTC offset every minute and on reconnect. Clock mode skips the Keychain,
+CLIProxyAPI and network requests.
+
+The amber triangle points to the hour. The mint arc shows minutes past the hour
+and the white dot moves once a second. Both digital times use a 24-hour clock.
+
+* Tap the local face to hide or show the **18°C demo**. The partly cloudy icon
+  and temperature are a fixed sample.
+* Swipe left or right to put Delhi time and its own weekday and date in the
+  center. Tap or swipe to return. The board remembers your last selection.
+
+The clock keeps ticking while the Mac sleeps if USB power stays on. After a
+power loss, it waits for the first sync. The next sync picks up time zone and
+daylight saving changes.
+
+## Usage display
+
+Run `bash helper/install.sh` without the clock flag to switch back. The Mac reads
+per-account quotas through CLIProxyAPI and sends percentages and reset times
+over USB. Login tokens and management keys stay on the Mac.
 
 The screen shows an overview of the 5-hour limits and one page per account. Tap or
 swipe to switch, or let it cycle every ten seconds. Long-press the overview to
@@ -55,7 +79,9 @@ the live screen says "No accounts yet". Sample numbers are only sent with
 ## Build and flash
 
 ESP-IDF 5.5.6 is installed in `~/esp/esp-idf` with its own Python 3.12 environment.
-From the repo root:
+For an existing build, enable `CONFIG_LV_FONT_MONTSERRAT_36` in
+`idf.py -C firmware menuconfig` if it was previously disabled. Fresh builds
+enable it by default. From the repo root:
 
 ```sh
 export IDF_PYTHON_ENV_PATH="$HOME/.espressif/python_env/idf5.5_py3.12_env"
@@ -86,8 +112,8 @@ helper/.venv/bin/python scripts/verify_board.py
 
 The last command needs the real board and exclusive use of its USB port. It
 checks valid and invalid frames, serial reopening, and the real helper's fake
-mode for 45 seconds, then saves `artifacts/board-e2e.json`. It leaves sample
-numbers on the screen; restart the LaunchAgent for live data. This does not
+mode for 45 seconds. It finishes with a clock sync and saves
+`artifacts/board-e2e.json`. Restart the LaunchAgent afterward. This does not
 verify physical LCD colors, clipping, touch, cable unplugging, or live quotas.
 
 A 3D-printable desk stand for the cover-glass version is in [cad/](cad/README.md).

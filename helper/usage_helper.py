@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Push Claude and Codex usage from CLIProxyAPI to the round screen.
+"""Send the Mac clock or Claude and Codex usage to the round screen.
 
 One compact JSON line over USB. The management key stays in the Keychain and
 is never logged. A 401 or 403 from the admin API pauses every admin call for
@@ -734,6 +734,7 @@ def _unwrap_body(wrapper: object) -> tuple[int | None, object, object]:
 
 class Helper:
     def __init__(self, args, client=None, clock=None, sleep=None, opener=None, port_finder=None, stdout=None):
+        self.clock_mode = args.clock
         self.fake = args.fake
         self.dry_run = args.dry_run
         self.once = args.once
@@ -754,7 +755,7 @@ class Helper:
         self._queue_missing_logged = False
         # Don't push an empty list before the proxy has answered once: the
         # screen would say "No accounts yet" while the proxy is still starting.
-        self.ready = self.fake
+        self.ready = self.clock_mode or self.fake
         self._account_count: int | None = None
         # Serial log lines are written on state changes only, so an unplugged
         # screen doesn't add a line every few seconds.
@@ -762,7 +763,7 @@ class Helper:
         self._write_failures = 0
         self._proxy_down = False
         self.client = client
-        if client is None and not self.fake:
+        if client is None and not self.fake and not self.clock_mode:
             self.client = ManagementClient(args.base_url, load_management_key())
 
     def locked(self, now: float) -> bool:
@@ -947,6 +948,9 @@ class Helper:
         account.next_fetch_at = now + delay
 
     def render(self, now: float) -> str:
+        if self.clock_mode:
+            frame = {"v": 1, "now": int(now), "tz": time.localtime(now).tm_gmtoff, "clock": True, "accounts": []}
+            return json.dumps(frame, separators=(",", ":")) + "\n"
         return render_line(list(self.accounts.values()), now, self.locked(now), self.last_auth_index)
 
     def run(self, max_ticks: int | None = None) -> None:
@@ -958,16 +962,21 @@ class Helper:
         # sets how often the account list itself is re-read.
         credentials_every = min(CREDENTIALS_INTERVAL, self.quota_interval)
         ticks = 0
+        previous = next_send
         while True:
             now = self.clock()
-            if now >= next_quota:
+            # A backward Mac clock correction must not postpone the next sync.
+            if self.clock_mode and now < previous:
+                next_send = next_open = now
+            previous = now
+            if not self.clock_mode and now >= next_quota:
                 self.refresh_quotas(now)
                 now = self.clock()
                 if self.locked(now):
                     next_quota = self.locked_until
                 else:
                     next_quota = now + (credentials_every if self.ready else STARTUP_RETRY)
-            if now >= next_queue:
+            if not self.clock_mode and now >= next_queue:
                 self.poll_queue(now)
                 now = self.clock()
                 next_queue = self.locked_until if self.locked(now) else now + self.send_interval
@@ -1114,9 +1123,11 @@ class Helper:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="usage_helper.py",
-        description="Send Claude and Codex usage to the round screen",
+        description="Send the Mac clock or Claude and Codex usage to the round screen",
     )
-    parser.add_argument("--fake", action="store_true", help="canned numbers, no admin API")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--clock", action="store_true", help="sync time only, without accessing accounts")
+    mode.add_argument("--fake", action="store_true", help="canned numbers, no admin API")
     parser.add_argument("--dry-run", action="store_true", help="print lines to stdout")
     parser.add_argument("--once", action="store_true", help="one cycle, then exit")
     parser.add_argument("--port", default=None, help="serial device (default: USB VID 303A)")

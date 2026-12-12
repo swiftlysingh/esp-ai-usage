@@ -20,6 +20,17 @@ is an optional Unix timestamp. `retry` and `last` are optional. Account IDs are
 short local identifiers; labels (the CLIProxyAPI note if set, else the email's
 local part) are capped at twelve ASCII characters by the helper. No token, full email address, domain, or API key belongs in this frame.
 
+For clock mode, send `clock: true` with an empty account list and a whole-minute
+UTC offset in seconds. The board replies with `clock: true` in its acknowledgment.
+
+```json
+{"v":1,"now":1797101160,"tz":-28800,"clock":true,"accounts":[]}
+```
+
+Delhi uses UTC+05:30. The board advances both times from its monotonic timer
+even after ten minutes without a sync. A regular usage frame switches back to
+the account display. No weather data crosses USB.
+
 The board accepts the entire snapshot atomically. Invalid messages leave the
 previous snapshot intact. It uses the supplied clock plus monotonic elapsed
 time for countdowns. Reset times in the past say "awaiting refresh" instead of

@@ -26,6 +26,7 @@ typedef struct {
 
 typedef struct {
     bool received;
+    bool clock;
     uint32_t revision;
     int count;
     bool tz_known;

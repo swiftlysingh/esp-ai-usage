@@ -21,16 +21,33 @@
 
 int64_t sim_now_us = 1000000;
 
+static bool saved_weather = true, saved_delhi;
+
+void board_load_clock_face(bool *show_weather, bool *show_delhi)
+{
+    *show_weather = saved_weather;
+    *show_delhi = saved_delhi;
+}
+
+void board_save_clock_face(bool show_weather, bool show_delhi)
+{
+    saved_weather = show_weather;
+    saved_delhi = show_delhi;
+}
+
 static lv_display_t *disp;
-static uint16_t framebuffer[W * H];
+static uint16_t framebuffer[W * H], stripe[W * 20];
 static const char *out_dir = "sim/out";
 
 static uint32_t tick_ms(void) { return (uint32_t)(sim_now_us / 1000); }
 
 static void flush(lv_display_t *d, const lv_area_t *area, uint8_t *px)
 {
-    (void)area;
-    (void)px;
+    int width = lv_area_get_width(area);
+    for (int y = area->y1; y <= area->y2; ++y) {
+        memcpy(framebuffer + y * W + area->x1, px, width * 2);
+        px += width * 2;
+    }
     lv_display_flush_ready(d);
 }
 
@@ -132,6 +149,42 @@ static void scenario(const char *name, const char *line, int64_t advance_s)
     }
 }
 
+static bool screen_has_label(const char *value)
+{
+    lv_obj_t *screen = lv_screen_active();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
+        lv_obj_t *obj = lv_obj_get_child(screen, i);
+        if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(value, lv_label_get_text(obj))) return true;
+    }
+    return false;
+}
+
+static void check_clock_layout(int count, int64_t step_seconds)
+{
+    // Leave a black gutter between the hand tips and the content in every layout.
+    for (int i = 0; i < count; ++i) {
+        sim_now_us += step_seconds * 1000000;
+        tick(NULL);
+        lv_refr_now(disp);
+        int ink = 0;
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                if (!framebuffer[y * W + x]) continue;
+                int dx = x - W / 2, dy = y - H / 2;
+                int r2 = dx * dx + dy * dy;
+                if (r2 >= 159 * 159 && r2 < 163 * 163) {
+                    fprintf(stderr, "bezel collision at (%d,%d) step %d, weather=%d delhi=%d\n",
+                            x, y, i, weather, delhi);
+                    exit(1);
+                }
+                if (abs(dy) < 45 && abs(dx) < 145) ++ink;
+            }
+        }
+        // 11:11 has the fewest lit pixels of any time on the dial.
+        assert(ink > 5000);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) out_dir = argv[1];
@@ -140,7 +193,7 @@ int main(int argc, char **argv)
     lv_tick_set_cb(tick_ms);
     disp = lv_display_create(W, H);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(disp, framebuffer, NULL, sizeof(framebuffer), LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_buffers(disp, stripe, NULL, sizeof(stripe), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, flush);
 
     model_init();
@@ -188,5 +241,49 @@ int main(int argc, char **argv)
     tick(NULL);
     assert(strcmp(before, lv_label_get_text(reset_h5)) != 0);
     puts("verified overview long press, page navigation, and live countdown");
+
+    assert(model_receive("{\"v\":1,\"now\":1797101160,\"tz\":-28800,\"clock\":true,\"accounts\":[]}"));
+    tick(NULL);
+    assert(data.clock && screen_has_label("Sat 12 Dec") && screen_has_label("Delhi 00:16"));
+    assert(!model_receive("{\"v\":1,\"now\":1,\"clock\":true,\"accounts\":[]}"));
+    render("clock-weather");
+    sim_now_us += 1000000;
+    tick(NULL);
+    lv_refr_now(disp);
+    assert(shown_second == 1797101161 && framebuffer[11 * W + 227] == 0xffff);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    assert(!weather && !saved_weather);
+    render("clock-clean");
+    change_page(1);
+    assert(saved_delhi && screen_has_label("Sun 13 Dec") && screen_has_label("Local 10:46"));
+    render("clock-delhi");
+    change_page(-1);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    sim_now_us += (74 * 60 - 1) * 1000000LL;
+    tick(NULL);
+    render("clock-noon");
+    sim_now_us += 11LL * 3600 * 1000000 + 48LL * 60 * 1000000;
+    tick(NULL);
+    render("clock-wide");
+    sim_now_us += 12 * 60 * 1000000LL;
+    tick(NULL);
+    assert(screen_has_label("Sun 13 Dec") && screen_has_label("Delhi 13:30"));
+    render("clock-midnight");
+    sim_now_us += (11 * 3600LL + 11 * 60 + 11) * 1000000;
+    tick(NULL);
+    render("clock-narrow");
+    check_clock_layout(1440, 60);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    check_clock_layout(1440, 60);
+    check_clock_layout(366, 86400);
+    change_page(1);
+    check_clock_layout(1440, 60);
+    assert(model_receive("{\"v\":1,\"now\":1797101160,\"tz\":-25200,\"clock\":true,\"accounts\":[]}"));
+    tick(NULL);
+    assert(screen_has_label("Local 11:46"));
+    assert(model_receive("{\"v\":1,\"now\":1797101160,\"accounts\":[]}"));
+    tick(NULL);
+    assert(screen_has_label("No accounts yet"));
+    puts("verified clock rollover, offset changes, 366 dates and all 1,440 minutes on each face");
     return 0;
 }

@@ -1,4 +1,6 @@
 #include "ui.h"
+#include "board.h"
+#include "clock_face.h"
 #include "model.h"
 #include <stdio.h>
 #include <time.h>
@@ -20,6 +22,8 @@ static usage_model_t data;
 static int page;
 static uint32_t revision;
 static bool offline, week_style;
+static bool weather = true, delhi;
+static int64_t shown_second;
 static int64_t last_page_us;
 static lv_obj_t *reset_h5, *reset_wk;
 
@@ -214,6 +218,11 @@ static void draw(void)
 {
     lv_obj_clean(lv_screen_active());
     reset_h5 = reset_wk = NULL;
+    if (data.clock) {
+        shown_second = model_now(&data);
+        clock_face_draw(shown_second, data.tz, weather, delhi);
+        return;
+    }
     if (!data.received || !data.count) {
         ring(180, 10, (usage_window_t){0}, DIM, 0x222225);
         label(!data.received ? "Waiting for Mac" : "No accounts yet", 66, 165, 280, &lv_font_montserrat_28, FG);
@@ -248,8 +257,20 @@ void ui_set_overview_style(bool show_week)
     draw();
 }
 
+static void select_clock_face(bool show_weather, bool show_delhi)
+{
+    weather = show_weather;
+    delhi = show_delhi;
+    board_save_clock_face(weather, delhi);
+    draw();
+}
+
 static void change_page(int direction)
 {
+    if (data.clock) {
+        select_clock_face(weather, !delhi);
+        return;
+    }
     if (!data.count) return;
     page = (page + direction + page_count()) % page_count();
     last_page_us = esp_timer_get_time();
@@ -266,12 +287,26 @@ static void input(lv_event_t *event)
     } else if (lv_event_get_code(event) == LV_EVENT_LONG_PRESSED && page < overview_pages()) {
         ui_set_overview_style(!week_style);
         last_page_us = esp_timer_get_time();
-    } else if (lv_event_get_code(event) == LV_EVENT_SHORT_CLICKED) change_page(1);
+    } else if (lv_event_get_code(event) == LV_EVENT_SHORT_CLICKED) {
+        if (data.clock && !delhi) select_clock_face(!weather, false);
+        else change_page(1);
+    }
 }
 
 static void tick(lv_timer_t *timer)
 {
+    bool was_clock = data.clock;
+    int old_tz = data.tz;
     model_snapshot(&data);
+    if (data.clock) {
+        int64_t now = model_now(&data);
+        if (!was_clock || old_tz != data.tz || now / 60 != shown_second / 60) draw();
+        else if (now != shown_second) {
+            shown_second = now;
+            clock_face_second(now);
+        }
+        return;
+    }
     bool new_offline = model_offline(&data);
     bool changed = revision != data.revision || offline != new_offline;
     revision = data.revision;
@@ -288,6 +323,7 @@ static void tick(lv_timer_t *timer)
 
 void ui_start(void)
 {
+    board_load_clock_face(&weather, &delhi);
     lvgl_port_lock(0);
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_style_bg_color(screen, lv_color_hex(BG), 0);

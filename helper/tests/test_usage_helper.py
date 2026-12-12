@@ -23,6 +23,7 @@ def load(name):
 
 def args(**overrides):
     values = {
+        "clock": False,
         "fake": False,
         "dry_run": True,
         "once": True,
@@ -663,6 +664,30 @@ class UsageHelperTests(unittest.TestCase):
         self.assertEqual(buf, bytearray())
         self.assertFalse(uh.pump_hello(Port([b"ESP-ROM:esp32s3\r\n{not json}\n"]), bytearray()))
         self.assertFalse(uh.pump_hello(Port([b'{"fw":"0.1.0"}\n']), bytearray()))
+
+    def test_clock_sends_only_time_on_connect_hello_and_interval(self):
+        port = FakePort([b'{"hello":1}\n'])
+        args = uh.parse_args(["--clock", "--port", "/dev/cu.test", "--send-interval", "2"])
+        clock = Clock()
+        start = clock()
+        with patch.object(uh, "load_management_key", side_effect=AssertionError):
+            app = uh.Helper(args, opener=lambda path: port, clock=clock, sleep=clock.sleep)
+            app.run(max_ticks=3)
+        self.assertEqual([json.loads(line) for line in port.writes], [
+            {"v": 1, "now": int(t), "tz": uh.time.localtime(t).tm_gmtoff, "clock": True, "accounts": []}
+            for t in (start, start, start + 2)
+        ])
+
+    def test_clock_corrects_backwards_time_immediately(self):
+        clock, port = Clock(), FakePort()
+
+        def rewind(_):
+            clock.t -= 3600
+
+        app = uh.Helper(args(clock=True, dry_run=False, once=False, port="/dev/cu.test"),
+                        opener=lambda path: port, clock=clock, sleep=rewind)
+        app.run(max_ticks=2)
+        self.assertEqual([json.loads(line)["now"] for line in port.writes], [1000000, 996400])
 
     def test_serial_hello_retry_and_given_port(self):
         port = FakePort([b'{"hello":1,"fw":"0.1.0"}\n'])

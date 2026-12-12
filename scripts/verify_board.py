@@ -87,6 +87,11 @@ def main():
         port.timeout = 0.1
         exchange("reopen without resetting board", sample, {"ack": 1, "accounts": 3})
         exchange("empty live account list", frame([]), {"ack": 1, "accounts": 0})
+        exchange("clock needs an offset", b'{"v":1,"now":1,"clock":true,"accounts":[]}\n', {"error": "invalid_frame"})
+        exchange("clock rejects a partial minute offset",
+                 b'{"v":1,"now":1,"clock":true,"tz":30,"accounts":[]}\n', {"error": "invalid_frame"})
+        clock = helper.Helper(helper.parse_args(["--clock"]))
+        exchange("clock sync", clock.render(time.time()).encode(), {"ack": 1, "clock": True}, fragments=True)
     finally:
         port.close()
 
@@ -106,7 +111,7 @@ def main():
     helper_args = helper.parse_args(["--fake", "--send-interval", "2", "--quota-interval", "2"] + (["--port", args.port] if args.port else []))
     app = helper.Helper(helper_args, opener=lambda name: RecordingPort(helper.open_serial(name)))
     started = time.monotonic()
-    app.run(max_ticks=225)
+    app.run(max_ticks=int(45 / helper.TICK) + 1)
     messages = [json.loads(line) for line in replies.splitlines() if line.strip()]
     assert len(messages) >= 15, messages
     for message in messages:
@@ -114,6 +119,10 @@ def main():
     revisions = [item["revision"] for item in messages]
     assert revisions[0] == last_revision + 1 and all(b == a + 1 for a, b in zip(revisions, revisions[1:])), revisions
     checks.append({"name": "real helper fake-mode loop and auto-cycle stability", "acks": len(messages), "seconds": round(time.monotonic() - started, 1)})
+    with helper.open_serial(path) as port:
+        port.timeout = 0.1
+        last_revision = revisions[-1]
+        exchange("back to the clock", clock.render(time.time()).encode(), {"ack": 1, "clock": True})
     result = {"result": "passed", "timestamp": int(time.time()), "port": path, "checks": checks,
               "limits": ["No camera inspection of LCD colors, clipping or touch.", "Physical unplug and ten-minute offline timer not exercised.", "No live provider quotas without signed-in accounts."]}
     output = Path(args.output)
