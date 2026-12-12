@@ -12,13 +12,17 @@ from `~/Library/Application Support/esp-ai-usage/clock` at login. It sends the M
 time and UTC offset every minute and on reconnect. Clock mode skips the Keychain,
 CLIProxyAPI and network requests.
 
-The amber triangle points to the hour. The mint arc shows minutes past the hour
-and the white dot moves once a second. Both digital times use a 24-hour clock.
+Both clocks use 24-hour time. The large digits are white for local time and
+lilac for Delhi. The weekday, date, amber hour dot and mint minute marker all
+follow the large clock.
 
-* Tap the local face to hide or show the **18°C demo**. The partly cloudy icon
-  and temperature are a fixed sample.
-* Swipe left or right to put Delhi time and its own weekday and date in the
-  center. Tap or swipe to return. The board remembers your last selection.
+The smaller clock sits below the horizon. Its sun crosses the screen from
+06:00 to 18:00 and its moon crosses at night. These are fixed hours.
+
+* Tap the local face to swap the smaller clock for a partly cloudy, 18°C
+  sample. Tap again to bring the time back.
+* Swipe left or right to bring Delhi to the center. Tap or swipe to return.
+  The board remembers your selection.
 
 The clock keeps ticking while the Mac sleeps if USB power stays on. After a
 power loss, it waits for the first sync. The next sync picks up time zone and

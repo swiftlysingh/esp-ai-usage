@@ -8,6 +8,7 @@
  * hooks to the firmware.
  */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +22,7 @@
 
 int64_t sim_now_us = 1000000;
 
-static bool saved_weather = true, saved_delhi;
+static bool saved_weather, saved_delhi;
 
 void board_load_clock_face(bool *show_weather, bool *show_delhi)
 {
@@ -159,12 +160,28 @@ static bool screen_has_label(const char *value)
     return false;
 }
 
+static uint16_t rim_pixel(double turns, int radius)
+{
+    double angle = turns * 2 * M_PI;
+    int x = W / 2 + lround(radius * sin(angle));
+    int y = H / 2 - lround(radius * cos(angle));
+    return framebuffer[y * W + x];
+}
+
 static void check_clock_layout(int count, int64_t step_seconds)
 {
-    // Leave a black gutter between the hand tips and the content in every layout.
     for (int i = 0; i < count; ++i) {
         sim_now_us += step_seconds * 1000000;
         tick(NULL);
+        lv_refr_now(disp);
+        int minute = (model_now(&data) / 60 + (delhi ? 330 : data.tz / 60)) % 720;
+        assert(rim_pixel(minute / 720.0, 177) == lv_color_to_u16(lv_color_hex(0xffba48)));
+        assert(rim_pixel(minute % 60 / 60.0, 197) == lv_color_to_u16(lv_color_hex(0x54f6de)));
+
+        // The sky reaches the edge of the glass. Check just the text layer
+        // against the space reserved for the moving markers.
+        lv_obj_t *dial = lv_obj_get_child(lv_screen_active(), 0);
+        lv_obj_set_hidden(dial, true);
         lv_refr_now(disp);
         int ink = 0;
         for (int y = 0; y < H; ++y) {
@@ -172,12 +189,14 @@ static void check_clock_layout(int count, int64_t step_seconds)
                 if (!framebuffer[y * W + x]) continue;
                 int dx = x - W / 2, dy = y - H / 2;
                 int r2 = dx * dx + dy * dy;
-                if (r2 >= 159 * 159 && r2 < 163 * 163) {
+                if (r2 >= 161 * 161) {
+                    lv_obj_set_hidden(dial, false);
+                    render("clock-collision");
                     fprintf(stderr, "bezel collision at (%d,%d) step %d, weather=%d delhi=%d\n",
                             x, y, i, weather, delhi);
                     exit(1);
                 }
-                if (abs(dy) < 45 && abs(dx) < 145) ++ink;
+                if (abs(y - 184) < 49 && abs(dx) < 145) ++ink;
             }
         }
         // 11:11 has the fewest lit pixels of any time on the dial.
@@ -244,34 +263,38 @@ int main(int argc, char **argv)
 
     assert(model_receive("{\"v\":1,\"now\":1797101160,\"tz\":-28800,\"clock\":true,\"accounts\":[]}"));
     tick(NULL);
-    assert(data.clock && screen_has_label("Sat 12 Dec") && screen_has_label("Delhi 00:16"));
+    assert(data.clock && screen_has_label("Sat 12 Dec") && screen_has_label("00:16"));
+    assert(!screen_has_label("Delhi"));
     assert(!model_receive("{\"v\":1,\"now\":1,\"clock\":true,\"accounts\":[]}"));
-    render("clock-weather");
-    sim_now_us += 1000000;
-    tick(NULL);
-    lv_refr_now(disp);
-    assert(shown_second == 1797101161 && framebuffer[11 * W + 227] == 0xffff);
-    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
-    assert(!weather && !saved_weather);
     render("clock-clean");
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    assert(weather && saved_weather && screen_has_label("18°C") && !screen_has_label("00:16"));
+    assert(!screen_has_label("Demo"));
+    render("clock-weather");
     change_page(1);
-    assert(saved_delhi && screen_has_label("Sun 13 Dec") && screen_has_label("Local 10:46"));
+    assert(saved_delhi && screen_has_label("Sun 13 Dec") && screen_has_label("10:46"));
+    assert(screen_has_label("00") && screen_has_label("16") && !screen_has_label("Delhi"));
     render("clock-delhi");
     change_page(-1);
     lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
-    sim_now_us += (74 * 60 - 1) * 1000000LL;
+    sim_now_us += 74 * 60 * 1000000LL;
     tick(NULL);
     render("clock-noon");
     sim_now_us += 11LL * 3600 * 1000000 + 48LL * 60 * 1000000;
     tick(NULL);
+    assert(screen_has_label("23") && screen_has_label("48") && screen_has_label("13:18"));
     render("clock-wide");
     sim_now_us += 12 * 60 * 1000000LL;
     tick(NULL);
-    assert(screen_has_label("Sun 13 Dec") && screen_has_label("Delhi 13:30"));
+    assert(screen_has_label("Sun 13 Dec") && screen_has_label("13:30"));
+    assert(screen_has_label("00"));
     render("clock-midnight");
     sim_now_us += (11 * 3600LL + 11 * 60 + 11) * 1000000;
     tick(NULL);
     render("clock-narrow");
+    sim_now_us += 6LL * 3600 * 1000000;
+    tick(NULL);
+    render("clock-sunrise");
     check_clock_layout(1440, 60);
     lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
     check_clock_layout(1440, 60);
@@ -280,7 +303,7 @@ int main(int argc, char **argv)
     check_clock_layout(1440, 60);
     assert(model_receive("{\"v\":1,\"now\":1797101160,\"tz\":-25200,\"clock\":true,\"accounts\":[]}"));
     tick(NULL);
-    assert(screen_has_label("Local 11:46"));
+    assert(screen_has_label("11:46"));
     assert(model_receive("{\"v\":1,\"now\":1797101160,\"accounts\":[]}"));
     tick(NULL);
     assert(screen_has_label("No accounts yet"));

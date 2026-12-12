@@ -22,8 +22,8 @@ static usage_model_t data;
 static int page;
 static uint32_t revision;
 static bool offline, week_style;
-static bool weather = true, delhi;
-static int64_t shown_second;
+static bool weather, delhi;
+static int64_t shown_minute;
 static int64_t last_page_us;
 static lv_obj_t *reset_h5, *reset_wk;
 
@@ -219,8 +219,9 @@ static void draw(void)
     lv_obj_clean(lv_screen_active());
     reset_h5 = reset_wk = NULL;
     if (data.clock) {
-        shown_second = model_now(&data);
-        clock_face_draw(shown_second, data.tz, weather, delhi);
+        int64_t now = model_now(&data);
+        shown_minute = now / 60;
+        clock_face_draw(now, data.tz, weather, delhi);
         return;
     }
     if (!data.received || !data.count) {
@@ -299,12 +300,7 @@ static void tick(lv_timer_t *timer)
     int old_tz = data.tz;
     model_snapshot(&data);
     if (data.clock) {
-        int64_t now = model_now(&data);
-        if (!was_clock || old_tz != data.tz || now / 60 != shown_second / 60) draw();
-        else if (now != shown_second) {
-            shown_second = now;
-            clock_face_second(now);
-        }
+        if (!was_clock || old_tz != data.tz || model_now(&data) / 60 != shown_minute) draw();
         return;
     }
     bool new_offline = model_offline(&data);
