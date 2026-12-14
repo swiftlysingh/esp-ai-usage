@@ -8,6 +8,7 @@
  * hooks to the firmware.
  */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,16 +22,35 @@
 
 int64_t sim_now_us = 1000000;
 
+static bool saved_weather, saved_delhi;
+
+void board_load_clock_face(bool *show_weather, bool *show_delhi)
+{
+    *show_weather = saved_weather;
+    *show_delhi = saved_delhi;
+}
+
+void board_save_clock_face(bool show_weather, bool show_delhi)
+{
+    saved_weather = show_weather;
+    saved_delhi = show_delhi;
+}
+
 static lv_display_t *disp;
-static uint16_t framebuffer[W * H];
+static unsigned flushed_pixels;
+static uint16_t framebuffer[W * H], stripe[W * 20];
 static const char *out_dir = "sim/out";
 
 static uint32_t tick_ms(void) { return (uint32_t)(sim_now_us / 1000); }
 
 static void flush(lv_display_t *d, const lv_area_t *area, uint8_t *px)
 {
-    (void)area;
-    (void)px;
+    int width = lv_area_get_width(area);
+    flushed_pixels += width * lv_area_get_height(area);
+    for (int y = area->y1; y <= area->y2; ++y) {
+        memcpy(framebuffer + y * W + area->x1, px, width * 2);
+        px += width * 2;
+    }
     lv_display_flush_ready(d);
 }
 
@@ -132,6 +152,115 @@ static void scenario(const char *name, const char *line, int64_t advance_s)
     }
 }
 
+static bool screen_has_label(const char *value)
+{
+    lv_obj_t *screen = lv_screen_active();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
+        lv_obj_t *obj = lv_obj_get_child(screen, i);
+        if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(value, lv_label_get_text(obj))) return true;
+    }
+    return false;
+}
+
+static uint16_t rim_pixel(double turns, int radius)
+{
+    double angle = turns * 2 * M_PI;
+    int x = W / 2 + lround(radius * sin(angle));
+    int y = H / 2 - lround(radius * cos(angle));
+    return framebuffer[y * W + x];
+}
+
+static bool check_hour(int minute)
+{
+    double angle = (minute / 2) * M_PI / 180;
+    int x = W / 2 + lround(176 * sin(angle));
+    int y = H / 2 - lround(176 * cos(angle));
+    // Both silhouettes light up the lower left. Only the sun fills the center.
+    assert(framebuffer[(y + 5) * W + x - 6] != 0);
+    return framebuffer[y * W + x] != 0;
+}
+
+static void check_sweep(void)
+{
+    // Render the reference in one pass. Splitting a slanted line at a
+    // 20-row buffer boundary can change its antialiasing by one color level.
+    static uint16_t partial[W * H], reference[W * H];
+    lv_display_set_buffers(disp, reference, NULL, sizeof(reference), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    int64_t start = sim_now_us;
+    int moves = 0;
+    for (int ms = 33; ms < 60000; ms += 33) {
+        sim_now_us = start + ms * 1000;
+        if (ms == 12375) {
+            assert(model_receive("{\"v\":1,\"now\":1797148812.375,\"tz\":-28800,\"clock\":true,\"accounts\":[]}"));
+        }
+        flushed_pixels = 0;
+        lv_timer_handler();
+        lv_refr_now(disp);
+        assert(model_now_ms(&data) % 60000 == ms);
+        assert(flushed_pixels < 1000);
+        if (flushed_pixels) ++moves;
+        assert(rim_pixel(ms / 60000.0, 201) == lv_color_to_u16(lv_color_hex(0xe18a81)));
+        memcpy(partial, framebuffer, sizeof(partial));
+        lv_obj_invalidate(lv_screen_active());
+        lv_refr_now(disp);
+        assert(!memcmp(partial, framebuffer, sizeof(partial)));
+    }
+    assert(moves > 1000);
+    printf("verified %d distinct hand positions against full redraws in one minute\n", moves);
+    lv_display_set_buffers(disp, stripe, NULL, sizeof(stripe), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    sim_now_us = start + 60000000;
+    tick(NULL);
+    lv_refr_now(disp);
+    assert(rim_pixel(0, 201) == lv_color_to_u16(lv_color_hex(0xe18a81)));
+}
+
+static void check_light(int epoch, int tz, bool day, const char *name)
+{
+    char line[128];
+    snprintf(line, sizeof(line), "{\"v\":1,\"now\":%d,\"tz\":%d,\"clock\":true,\"accounts\":[]}", epoch, tz);
+    assert(model_receive(line));
+    tick(NULL);
+    lv_refr_now(disp);
+    assert(check_hour((epoch + tz) / 60 % 720) == day);
+    if (name) write_png(name);
+}
+
+static void check_clock_layout(int count, int64_t step_seconds)
+{
+    for (int i = 0; i < count; ++i) {
+        sim_now_us += step_seconds * 1000000;
+        tick(NULL);
+        lv_refr_now(disp);
+        int minute = (model_now_ms(&data) / 60000 + (delhi ? 330 : data.tz / 60)) % 720;
+        check_hour(minute);
+        assert(rim_pixel(minute % 60 / 60.0, 194) == lv_color_to_u16(lv_color_hex(0x54f6de)));
+
+        // The sky reaches the edge of the glass. Check just the text layer
+        // against the space reserved for the moving markers.
+        lv_obj_t *dial = lv_obj_get_child(lv_screen_active(), 0);
+        lv_obj_set_hidden(dial, true);
+        lv_refr_now(disp);
+        int ink = 0;
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                if (!framebuffer[y * W + x]) continue;
+                int dx = x - W / 2, dy = y - H / 2;
+                int r2 = dx * dx + dy * dy;
+                if (r2 >= 161 * 161) {
+                    lv_obj_set_hidden(dial, false);
+                    render("clock-collision");
+                    fprintf(stderr, "bezel collision at (%d,%d) step %d, weather=%d delhi=%d\n",
+                            x, y, i, weather, delhi);
+                    exit(1);
+                }
+                if (abs(y - 184) < 49 && abs(dx) < 145) ++ink;
+            }
+        }
+        // 11:11 has the fewest lit pixels of any time on the dial.
+        assert(ink > 5000);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) out_dir = argv[1];
@@ -140,7 +269,7 @@ int main(int argc, char **argv)
     lv_tick_set_cb(tick_ms);
     disp = lv_display_create(W, H);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(disp, framebuffer, NULL, sizeof(framebuffer), LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_buffers(disp, stripe, NULL, sizeof(stripe), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, flush);
 
     model_init();
@@ -188,5 +317,67 @@ int main(int argc, char **argv)
     tick(NULL);
     assert(strcmp(before, lv_label_get_text(reset_h5)) != 0);
     puts("verified overview long press, page navigation, and live countdown");
+
+    assert(model_receive("{\"v\":1,\"now\":1797101160,\"tz\":-28800,\"clock\":true,\"accounts\":[]}"));
+    lv_timer_handler();
+    assert(data.clock && screen_has_label("Sat 12 Dec") && screen_has_label("00:16"));
+    assert(!screen_has_label("Delhi"));
+    assert(!model_receive("{\"v\":1,\"now\":1,\"clock\":true,\"accounts\":[]}"));
+    assert(screen_has_label("10:46"));
+    sim_now_us += 17 * 1000000;
+    tick(NULL);
+    render("clock-clean");
+    assert(check_hour(10 * 60 + 46));
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    assert(weather && saved_weather && screen_has_label("18°C") && !screen_has_label("00:16"));
+    assert(!screen_has_label("Demo"));
+    render("clock-weather");
+    change_page(1);
+    assert(saved_delhi && screen_has_label("Sun 13 Dec") && screen_has_label("10:46"));
+    assert(screen_has_label("00:16") && !screen_has_label("Delhi"));
+    render("clock-delhi");
+    assert(!check_hour(16));
+    change_page(-1);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    sim_now_us += (74 * 60 - 17) * 1000000LL;
+    tick(NULL);
+    render("clock-noon");
+    sim_now_us += 11LL * 3600 * 1000000 + 48LL * 60 * 1000000;
+    tick(NULL);
+    assert(screen_has_label("23:48") && screen_has_label("13:18"));
+    render("clock-wide");
+    sim_now_us += 12 * 60 * 1000000LL;
+    tick(NULL);
+    assert(screen_has_label("Sun 13 Dec") && screen_has_label("13:30"));
+    assert(screen_has_label("00:00"));
+    render("clock-midnight");
+    check_sweep();
+    assert(screen_has_label("00:01"));
+    sim_now_us += (11 * 3600LL + 10 * 60 + 11) * 1000000;
+    tick(NULL);
+    render("clock-narrow");
+    // Bracket Sacramento sunrise and sunset in standard and daylight time.
+    check_light(1797174617, -28800, false, "clock-dawn");
+    check_light(1797175337, -28800, true, "clock-sunrise");
+    check_light(1797208817, -28800, true, "clock-sunset");
+    check_light(1797209597, -28800, false, "clock-dusk");
+    check_light(1782045317, -25200, false, NULL);
+    check_light(1782046217, -25200, true, NULL);
+    check_light(1782098777, -25200, true, NULL);
+    check_light(1782099617, -25200, false, NULL);
+    puts("verified winter and summer daylight transitions in Sacramento");
+    check_clock_layout(1440, 60);
+    lv_obj_send_event(lv_screen_active(), LV_EVENT_SHORT_CLICKED, NULL);
+    check_clock_layout(1440, 60);
+    check_clock_layout(366, 86400);
+    change_page(1);
+    check_clock_layout(1440, 60);
+    assert(model_receive("{\"v\":1,\"now\":1797101160,\"tz\":-25200,\"clock\":true,\"accounts\":[]}"));
+    tick(NULL);
+    assert(screen_has_label("11:46"));
+    assert(model_receive("{\"v\":1,\"now\":1797101160,\"accounts\":[]}"));
+    tick(NULL);
+    assert(screen_has_label("No accounts yet"));
+    puts("verified clock rollover, offset changes, 366 dates and all 1,440 minutes on each face");
     return 0;
 }

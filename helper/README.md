@@ -1,6 +1,8 @@
 # Mac helper
 
-A small Python program that reads Claude and Codex usage from CLIProxyAPI on this Mac and sends one JSON line over USB to the round screen.
+The helper sends one JSON line over USB to the round screen. Use `--clock`
+to send just the time and local UTC offset. In usage mode it reads Claude
+and Codex usage from CLIProxyAPI on the Mac.
 
 The board never sees a token or the management key. The key stays in the macOS Keychain (`service` `esp-ai-usage-cliproxy`, `account` `management`).
 
@@ -40,7 +42,8 @@ after fifteen minutes without a successful parse, they are marked stale.
 ## Login item
 
 ```bash
-./install.sh              # install, start now, and start at every login
+./install.sh --clock      # start the clock now and at every login
+./install.sh              # switch to the usage display
 ./install.sh --uninstall  # stop and remove
 ```
 
@@ -49,12 +52,16 @@ after fifteen minutes without a successful parse, they are marked stale.
 after changing the code to restart the helper. macOS lists it under System
 Settings > General > Login Items & Extensions as a Python background item.
 
+Clock mode keeps its copy of the helper and Python environment under
+`~/Library/Application Support/esp-ai-usage/clock`. The clock keeps ticking
+if the Mac stops sending updates. It needs a new sync after losing power.
+
 Logs go to `~/Library/Logs/esp-ai-usage-helper.log`, one line per change (screen
 plugged or unplugged, proxy down or back, account count), so it stays small.
 
 Unplugging is fine: the helper checks for the screen every 5 seconds, finds it by
 USB vendor ID even if the port name changes, and sends the latest numbers as soon
-as it's back. The screen shows the last numbers it got and switches to "Mac helper
+as it's back. In usage mode the screen keeps the last numbers and switches to "Mac helper
 offline" after 10 minutes without data.
 
 Cost: about 19 MB of memory (Activity Monitor) and about 0.03% of one CPU core. It wakes once a
@@ -65,6 +72,7 @@ account's usage every five minutes.
 
 | Flag | Default | |
 |---|---|---|
+| `--clock` | off | Sync time without using the Keychain or proxy |
 | `--fake` | off | Canned, slowly changing numbers |
 | `--dry-run` | off | Print lines to stdout |
 | `--once` | off | One cycle, then exit |

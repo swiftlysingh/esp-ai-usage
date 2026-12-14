@@ -32,8 +32,9 @@ static void reader(void *arg)
                         usage_model_t snapshot;
                         model_snapshot(&snapshot);
                         char ack[80];
-                        snprintf(ack, sizeof(ack), "{\"ack\":1,\"accounts\":%d,\"revision\":%lu}\n",
-                                 snapshot.count, (unsigned long)snapshot.revision);
+                        snprintf(ack, sizeof(ack), "{\"ack\":1,\"accounts\":%d,\"revision\":%lu%s}\n",
+                                 snapshot.count, (unsigned long)snapshot.revision,
+                                 snapshot.clock ? ",\"clock\":true" : "");
                         reply(ack);
                     } else reply("{\"error\":\"invalid_frame\"}\n");
                 }

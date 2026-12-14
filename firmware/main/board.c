@@ -1,4 +1,5 @@
 #include "board.h"
+#include "nvs_flash.h"
 
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
@@ -113,4 +114,23 @@ lv_display_t *board_init(void)
     };
     ESP_ERROR_CHECK(ledc_channel_config(&backlight));
     return display;
+}
+
+static nvs_handle_t clock_prefs;
+
+void board_load_clock_face(bool *weather, bool *delhi)
+{
+    // A failed preferences read must never erase the partition or prevent a boot.
+    if (nvs_flash_init() != ESP_OK || nvs_open("desk_clock", NVS_READWRITE, &clock_prefs) != ESP_OK) return;
+    uint8_t face;
+    if (nvs_get_u8(clock_prefs, "face", &face) == ESP_OK) {
+        *weather = face & 1;
+        *delhi = face & 2;
+    }
+}
+
+void board_save_clock_face(bool weather, bool delhi)
+{
+    if (clock_prefs && nvs_set_u8(clock_prefs, "face", weather | (delhi << 1)) == ESP_OK)
+        nvs_commit(clock_prefs);
 }

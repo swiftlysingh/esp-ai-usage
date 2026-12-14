@@ -16,28 +16,36 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     exit 0
 fi
 
-if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
-    python3 -m venv "$ROOT/.venv"
+TARGET="$ROOT"
+if [[ "${1:-}" == "--clock" ]]; then
+    # The helper must survive deleting the checkout it was installed from.
+    TARGET="$HOME/Library/Application Support/esp-ai-usage/clock"
+    mkdir -p "$TARGET"
+    install -m 644 "$ROOT/usage_helper.py" "$TARGET/usage_helper.py"
+elif [[ $# -ne 0 ]]; then
+    echo "Usage: $0 [--clock|--uninstall]" >&2
+    exit 1
 fi
-"$ROOT/.venv/bin/pip" install --quiet --disable-pip-version-check -r "$ROOT/requirements.txt"
+
+if [[ ! -x "$TARGET/.venv/bin/python" ]]; then
+    python3 -m venv "$TARGET/.venv"
+fi
+"$TARGET/.venv/bin/pip" install --quiet --disable-pip-version-check -r "$ROOT/requirements.txt"
 
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 
-python3 - "$ROOT" "$HOME" "$DEST" <<'PY'
-import pathlib, sys
-root, home, dest = sys.argv[1:]
-text = (pathlib.Path(root) / "com.esp-ai-usage.helper.plist").read_text()
-repl = {
-    "__PYTHON__": str(pathlib.Path(root) / ".venv" / "bin" / "python"),
-    "__SCRIPT__": str(pathlib.Path(root) / "usage_helper.py"),
-    "__HELPER__": root,
-    "__HOME__": home,
-}
-for key, value in repl.items():
-    if key not in text:
-        raise SystemExit(f"plist template is missing {key}")
-    text = text.replace(key, value)
-pathlib.Path(dest).write_text(text)
+python3 - "$ROOT" "$TARGET" "$HOME" "$DEST" "${1:-}" <<'PY'
+import pathlib, plistlib, sys
+root, target, home, dest, mode = sys.argv[1:]
+template = pathlib.Path(root) / "com.esp-ai-usage.helper.plist"
+job = plistlib.loads(template.read_bytes())
+job["ProgramArguments"] = [target + "/.venv/bin/python", target + "/usage_helper.py"]
+if mode == "--clock":
+    job["ProgramArguments"].append(mode)
+job["WorkingDirectory"] = target
+for key in ("StandardOutPath", "StandardErrorPath"):
+    job[key] = job[key].replace("__HOME__", home)
+pathlib.Path(dest).write_bytes(plistlib.dumps(job))
 PY
 
 # Restart if it was already loaded, so code changes take effect.
