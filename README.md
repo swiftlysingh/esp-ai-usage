@@ -12,12 +12,15 @@ from `~/Library/Application Support/esp-ai-usage/clock` at login. It sends the M
 time and UTC offset every minute and on reconnect. Clock mode skips the Keychain,
 CLIProxyAPI and network requests.
 
-Both clocks use 24-hour time. The large digits are white for local time and
-lilac for Delhi. The weekday, date, amber hour dot and mint minute marker all
-follow the large clock.
+Both clocks use 24-hour time with fixed-width Barlow digits. The large digits
+are white for the Mac's local time and lilac for Delhi. The date and all
+three hands follow the large clock. A sun or crescent marks the hour, a mint
+arc marks the minute, and a short coral hand sweeps around the rim.
 
-The smaller clock sits below the horizon. Its sun crosses the screen from
-06:00 to 18:00 and its moon crosses at night. These are fixed hours.
+The hour marker changes color with daylight. The horizon behind the smaller
+clock follows that city's sky. The board estimates the sun's height offline
+using Sacramento and Delhi city coordinates. If the Mac travels, the local
+digits follow its time zone, but the local sky stays on Sacramento time.
 
 * Tap the local face to swap the smaller clock for a partly cloudy, 18°C
   sample. Tap again to bring the time back.

@@ -31,7 +31,7 @@ typedef struct {
     int count;
     bool tz_known;
     int tz;
-    int64_t now;
+    int64_t now_ms;
     int64_t received_us;
     usage_account_t accounts[MAX_ACCOUNTS];
 } usage_model_t;
@@ -39,5 +39,5 @@ typedef struct {
 void model_init(void);
 bool model_receive(const char *line);
 void model_snapshot(usage_model_t *out);
-int64_t model_now(const usage_model_t *model);
+int64_t model_now_ms(const usage_model_t *model);
 bool model_offline(const usage_model_t *model);

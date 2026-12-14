@@ -116,7 +116,7 @@ bool model_receive(const char *line)
         a->retry = timestamp(cJSON_GetObjectItemCaseSensitive(row, "retry"));
         next.count++;
     }
-    next.now = (int64_t)now->valuedouble;
+    next.now_ms = llround(now->valuedouble * 1000);
     next.received = true;
     next.received_us = esp_timer_get_time();
     xSemaphoreTake(mutex, portMAX_DELAY);
@@ -135,9 +135,9 @@ void model_snapshot(usage_model_t *out)
     xSemaphoreGive(mutex);
 }
 
-int64_t model_now(const usage_model_t *model)
+int64_t model_now_ms(const usage_model_t *model)
 {
-    return model->now + (esp_timer_get_time() - model->received_us) / 1000000;
+    return model->now_ms + (esp_timer_get_time() - model->received_us) / 1000;
 }
 
 bool model_offline(const usage_model_t *model)

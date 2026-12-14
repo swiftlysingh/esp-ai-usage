@@ -122,7 +122,7 @@ static void fmt_until(char *out, size_t size, int64_t seconds)
 
 static void reset_text(char *out, size_t size, usage_window_t w, bool week)
 {
-    int64_t now = model_now(&data);
+    int64_t now = model_now_ms(&data) / 1000;
     if (!w.known || !w.reset) snprintf(out, size, "reset unknown");
     else if (w.reset <= now) snprintf(out, size, "awaiting refresh");
     else if (week && data.tz_known && w.reset - now > 86400) {
@@ -219,9 +219,9 @@ static void draw(void)
     lv_obj_clean(lv_screen_active());
     reset_h5 = reset_wk = NULL;
     if (data.clock) {
-        int64_t now = model_now(&data);
-        shown_minute = now / 60;
-        clock_face_draw(now, data.tz, weather, delhi);
+        int64_t now_ms = model_now_ms(&data);
+        shown_minute = now_ms / 60000;
+        clock_face_draw(now_ms, data.tz, weather, delhi);
         return;
     }
     if (!data.received || !data.count) {
@@ -299,8 +299,12 @@ static void tick(lv_timer_t *timer)
     bool was_clock = data.clock;
     int old_tz = data.tz;
     model_snapshot(&data);
+    if (timer && was_clock != data.clock)
+        lv_timer_set_period(timer, data.clock ? LV_DEF_REFR_PERIOD : 250);
     if (data.clock) {
-        if (!was_clock || old_tz != data.tz || model_now(&data) / 60 != shown_minute) draw();
+        int64_t now_ms = model_now_ms(&data);
+        if (!was_clock || old_tz != data.tz || now_ms / 60000 != shown_minute) draw();
+        else clock_face_sweep(now_ms % 60000);
         return;
     }
     bool new_offline = model_offline(&data);

@@ -949,7 +949,8 @@ class Helper:
 
     def render(self, now: float) -> str:
         if self.clock_mode:
-            frame = {"v": 1, "now": int(now), "tz": time.localtime(now).tm_gmtoff, "clock": True, "accounts": []}
+            now = round(now, 3)
+            frame = {"v": 1, "now": now, "tz": time.localtime(now).tm_gmtoff, "clock": True, "accounts": []}
             return json.dumps(frame, separators=(",", ":")) + "\n"
         return render_line(list(self.accounts.values()), now, self.locked(now), self.last_auth_index)
 
@@ -982,7 +983,7 @@ class Helper:
                 next_queue = self.locked_until if self.locked(now) else now + self.send_interval
             sent = (False, next_send, next_open)
             if self.ready or self.once or self.dry_run:
-                sent = self._emit(now, lambda: self.render(now), next_send, next_open)
+                sent = self._emit(now, lambda: self.render(self.clock() if self.clock_mode else now), next_send, next_open)
             next_send, next_open = sent[1], sent[2]
             if self.once and sent[0]:
                 self._close_port()

@@ -14,7 +14,8 @@ LDLIBS  := -lz -lm
 
 LVGL_SRC := $(shell find $(LVGL_DIR)/src -name '*.c')
 LVGL_OBJ := $(patsubst $(LVGL_DIR)/%.c,build/lvgl/%.o,$(LVGL_SRC))
-APP_OBJ  := build/sim_main.o build/clock_face.o build/model.o build/cJSON.o build/font_digits_88.o build/font_digits_56.o
+APP_OBJ  := build/sim_main.o build/clock_face.o build/model.o build/cJSON.o \
+            build/font_clock_129.o build/font_clock_56.o build/font_digits_88.o build/font_digits_56.o
 
 build/sim: $(LVGL_OBJ) $(APP_OBJ)
 	$(CC) -o $@ $^ $(LDLIBS)
@@ -48,5 +49,5 @@ clean:
 
 .PHONY: run clean
 
-build/font_digits_%.o: $(ROOT)/firmware/main/font_digits_%.c
+build/font_%.o: $(ROOT)/firmware/main/font_%.c
 	$(CC) $(CFLAGS) -c $< -o $@

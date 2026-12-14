@@ -668,13 +668,13 @@ class UsageHelperTests(unittest.TestCase):
     def test_clock_sends_only_time_on_connect_hello_and_interval(self):
         port = FakePort([b'{"hello":1}\n'])
         args = uh.parse_args(["--clock", "--port", "/dev/cu.test", "--send-interval", "2"])
-        clock = Clock()
+        clock = Clock(1_000_000.375)
         start = clock()
         with patch.object(uh, "load_management_key", side_effect=AssertionError):
             app = uh.Helper(args, opener=lambda path: port, clock=clock, sleep=clock.sleep)
             app.run(max_ticks=3)
         self.assertEqual([json.loads(line) for line in port.writes], [
-            {"v": 1, "now": int(t), "tz": uh.time.localtime(t).tm_gmtoff, "clock": True, "accounts": []}
+            {"v": 1, "now": t, "tz": uh.time.localtime(t).tm_gmtoff, "clock": True, "accounts": []}
             for t in (start, start, start + 2)
         ])
 

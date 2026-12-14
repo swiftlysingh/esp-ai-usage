@@ -21,10 +21,12 @@ short local identifiers; labels (the CLIProxyAPI note if set, else the email's
 local part) are capped at twelve ASCII characters by the helper. No token, full email address, domain, or API key belongs in this frame.
 
 For clock mode, send `clock: true` with an empty account list and a whole-minute
-UTC offset in seconds. The board replies with `clock: true` in its acknowledgment.
+UTC offset in seconds. The Mac includes milliseconds in `now` to keep the
+seconds hand aligned at each sync. Whole seconds also work. The board
+replies with `clock: true` in its acknowledgment.
 
 ```json
-{"v":1,"now":1797101160,"tz":-28800,"clock":true,"accounts":[]}
+{"v":1,"now":1797101160.375,"tz":-28800,"clock":true,"accounts":[]}
 ```
 
 Delhi uses UTC+05:30. The board advances both times from its monotonic timer

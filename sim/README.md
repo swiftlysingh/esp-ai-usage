@@ -12,10 +12,11 @@ Needs the firmware to have been built once (it reuses
 `firmware/managed_components/lvgl__lvgl`) and ESP-IDF at `~/esp/esp-idf` for cJSON.
 Scenarios live at the bottom of `sim_main.c`; add one to try a new layout or state.
 
-The clock renders include both time zones, the weather sample, sunrise,
+The clock renders cover both time zones, the weather sample, dawn, dusk,
 midnight, noon and wide and narrow digit pairs. The simulator checks the
-position of both markers and the space around the text across 1,440 minutes
-per face and 366 dates.
+hour and minute markers and text clearance across 1,440 minutes per face
+and 366 dates. It checks summer and winter daylight transitions and compares
+each frame of the sweep with a full redraw for one minute, including a USB sync.
 
 Each usage scenario renders every page twice. `01-two-p0.png` is overview A
 (default, 5-hour only); `01-two-week-p0.png` is overview B (thin weekly rings).
