@@ -1,5 +1,4 @@
-// Ignore ordinary YouTube Music tabs, even if another one is playing.
-if (matchMedia("(display-mode: standalone)").matches) {
+if (musicPlayer) {
   let port, timer, previous, lastSent = 0, pins = [], pin;
   function updatePin() {
     const id = new URL(location.href).searchParams.get("list");

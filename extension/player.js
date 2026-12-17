@@ -1,5 +1,9 @@
 // This runs in the isolated content-script world, using the app's own controls.
 const musicPlayer = (() => {
+  // YouTube Music declares minimal-ui. Some hosts use standalone instead.
+  // Leave regular tabs alone, including their pending playback state.
+  if (!matchMedia("(display-mode: minimal-ui), (display-mode: standalone)").matches) return null;
+
   const videoID = /^[a-zA-Z0-9_-]{11}$/;
   const listID = /^[a-zA-Z0-9_-]{2,100}$/;
   const bar = () => document.querySelector("ytmusic-player-bar");
