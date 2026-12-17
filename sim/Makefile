@@ -14,7 +14,7 @@ LDLIBS  := -lz -lm
 
 LVGL_SRC := $(shell find $(LVGL_DIR)/src -name '*.c')
 LVGL_OBJ := $(patsubst $(LVGL_DIR)/%.c,build/lvgl/%.o,$(LVGL_SRC))
-APP_OBJ  := build/sim_main.o build/model.o build/cJSON.o build/font_digits_88.o build/font_digits_56.o
+APP_OBJ  := build/music_ui.o build/music_art.o build/sim_main.o build/model.o build/cJSON.o build/font_digits_88.o build/font_digits_56.o
 
 build/sim: $(LVGL_OBJ) $(APP_OBJ)
 	$(CC) -o $@ $^ $(LDLIBS)
@@ -23,11 +23,15 @@ build/lvgl/%.o: $(LVGL_DIR)/%.c lv_conf.h
 	@mkdir -p $(dir $@)
 	@$(CC) $(CFLAGS) -c $< -o $@
 
-build/sim_main.o: sim_main.c $(ROOT)/firmware/main/ui.c $(ROOT)/firmware/main/model.h lv_conf.h
+build/sim_main.o: sim_main.c $(ROOT)/firmware/main/ui.c $(ROOT)/firmware/main/model.h $(ROOT)/firmware/main/music.h $(ROOT)/firmware/main/music_ui.h lv_conf.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/model.o: $(ROOT)/firmware/main/model.c $(ROOT)/firmware/main/model.h
+build/music_%.o: $(ROOT)/firmware/main/music_%.c $(ROOT)/firmware/main/music.h $(ROOT)/firmware/main/music_ui.h lv_conf.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/model.o: $(ROOT)/firmware/main/model.c $(ROOT)/firmware/main/model.h $(ROOT)/firmware/main/music.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 

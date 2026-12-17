@@ -2,7 +2,46 @@
 
 # esp-ai-usage
 
-Claude and Codex usage on a Waveshare ESP32-S3-Touch-LCD-1.46 round desk screen.
+Use a Waveshare ESP32-S3-Touch-LCD-1.46 as a USB remote for YouTube Music
+or as a Claude and Codex usage display.
+
+## YouTube Music
+
+Audio plays on the Mac through its selected output. The remote controls the
+standalone YouTube Music app installed through Helium. The Mac keeps the
+sign-in session and a local list of the last 20 songs played since setup.
+
+1. Install YouTube Music as a web app in Helium and sign in. Build and flash
+   the ESP using the instructions below. Stop any existing helper before flashing.
+2. Run `bash helper/install.sh --music`. This replaces the login helper and
+   registers a native messaging host for Music Dial.
+3. Open `chrome://extensions` in the same Helium profile, enable Developer mode
+   and choose **Load unpacked**. Press Command-Shift-G and enter
+   `~/Library/Application Support/esp-ai-usage/music/extension`.
+4. Reload the standalone YouTube Music window with Command-R. Play a song to
+   start Recents. To save a playlist, open it in the app and click **Pin to dial**.
+   This saves up to 200 loaded tracks. Unpin and pin again to refresh the list.
+
+Tap the center button to play or pause. Swipe left for next or right for previous.
+Tap the cover or swipe down for Recents. Swipe up for the live queue when available.
+In a list, swipe sideways to change lists, swipe vertically to page through tracks,
+tap a row to open it and tap the heading to go back.
+
+The helper starts at login and checks once a minute for a closed app while the
+display is awake. It also opens the app on a playback request. If Helium blocks
+autoplay, press Play in the app. Browsing saved songs works with the app closed
+as long as the Mac is awake.
+
+The backlight drops from 60% to 1% when all Mac displays sleep or the ESP misses
+12 seconds of updates. It returns to 60% on the next awake signal. The Mac can
+sleep normally. These settings do not keep it awake.
+
+For updates run the music installer again, reload Music Dial in Helium and reload
+the app. To remove it, run `bash helper/install.sh --uninstall` and remove Music
+Dial in Helium. Cached song names, thumbnail URLs and pins stay in
+`~/Library/Application Support/esp-ai-usage/music/library.json` until deleted.
+
+## Usage display
 The Mac reads per-account quotas through CLIProxyAPI and sends percentages and
 reset times over USB. Login tokens and management keys stay on the Mac.
 
@@ -13,7 +52,7 @@ less than 25% left, and red means less than 10%. Unknown windows show no value.
 Numbers turn grey when stale, and the screen reports when the helper is offline.
 Up to ten accounts fit in each USB message.
 
-## On this Mac
+### Usage helper on this Mac
 
 CLIProxyAPI runs at `127.0.0.1:8317` using
 `/opt/homebrew/etc/cliproxyapi.conf`. Its management and client keys are stored in
@@ -77,6 +116,23 @@ python -m esptool --chip esp32s3 --port /dev/cu.usbmodem1101 write_flash 0 backu
 ```
 
 ## Verify
+
+For music, run the following commands with a Python environment that has
+`pyserial` and `Pillow`. The music installer creates one under Application Support.
+
+```sh
+make -C sim run
+PY="$HOME/Library/Application Support/esp-ai-usage/music/.venv/bin/python"
+"$PY" scripts/verify_music.py
+```
+
+The simulator renders the player and song list. The script tests the native
+messaging relay, simulated USB, library and playback commands without audio.
+For a hardware check, stop the helper, run the script with
+`--port /dev/cu.usbmodem…` using the board's actual path and restart the helper.
+It reads back the backlight duty after display sleep, wake and a missed heartbeat.
+
+For the usage display, run the following commands.
 
 ```sh
 helper/.venv/bin/python -m unittest discover -s helper/tests -v

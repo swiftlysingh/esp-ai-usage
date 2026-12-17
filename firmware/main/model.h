@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "music.h"
 
 #define MAX_ACCOUNTS 10
 #define USB_LINE_SIZE 2048
@@ -26,6 +27,7 @@ typedef struct {
 
 typedef struct {
     bool received;
+    music_state_t music;
     uint32_t revision;
     int count;
     bool tz_known;

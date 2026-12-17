@@ -16,6 +16,10 @@
 #include "lvgl.h"
 #include "../firmware/main/ui.c"
 
+static bool dimmed;
+void board_dim(bool dim) { dimmed = dim; }
+void usb_music_command(const char *cmd, uint32_t rev, int row) { (void)cmd; (void)rev; (void)row; }
+
 #define W 412
 #define H 412
 
@@ -132,6 +136,60 @@ static void scenario(const char *name, const char *line, int64_t advance_s)
     }
 }
 
+static void music_scenarios(void)
+{
+    const char *player = "{\"v\":1,\"music\":true,\"view\":\"player\",\"screen\":true,\"playing\":true,"
+                         "\"title\":\"Midnight City\",\"artist\":\"M83\",\"rev\":12,\"pos\":88,\"duration\":243,"
+                         "\"page\":0,\"pages\":1,\"rows\":[],\"art\":42}";
+    assert(model_receive(player));
+    tick(NULL);
+    assert(!dimmed && data.music.rev == 12);
+    int row = -1;
+    assert(!strcmp(music_tap(&data.music, 206, 290, &row), "toggle"));
+    assert(!strcmp(music_tap(&data.music, 112, 290, &row), "prev"));
+    assert(!strcmp(music_tap(&data.music, 300, 290, &row), "next"));
+    assert(!strcmp(music_tap(&data.music, 206, 100, &row), "browse"));
+    assert(!music_tap(&data.music, 206, 200, &row));
+    render("music-player");
+    assert(!music_chunk("@00000002a0100ffff"));
+    assert(!music_chunk("@00000002a0000oops"));
+    // The same RGB565 transfer used by the helper, with synthetic test pixels.
+    for (int y = 0; y < 128; ++y) {
+        char line[540];
+        snprintf(line, sizeof(line), "@00000002a%04x", y * 256);
+        for (int x = 0; x < 128; ++x) {
+            uint16_t pixel = (y / 5 << 11) | (x / 2 << 5) | 20;
+            snprintf(line + 14 + x * 4, 5, "%02x%02x", pixel & 255, pixel >> 8);
+        }
+        assert(music_chunk(line));
+        if (y < 127) assert(!music_art(42));
+    }
+    assert(music_art(42) && music_art(42)->data_size == 32768);
+    tick(NULL);
+    render("music-cover");
+    sim_now_us += 13000000;
+    tick(NULL);
+    assert(dimmed && offline);
+    assert(model_receive(player));
+    tick(NULL);
+    assert(!dimmed && !offline);
+    assert(model_receive("{\"v\":1,\"music\":true,\"view\":\"recents\",\"screen\":false,\"playing\":false,"
+                         "\"title\":\"Husn\",\"heading\":\"Recents\",\"rev\":13,\"pos\":9,\"duration\":202,"
+                         "\"page\":0,\"pages\":3,\"rows\":[{\"title\":\"Midnight City\",\"artist\":\"M83\"},"
+                         "{\"title\":\"Husn\",\"artist\":\"Anuv Jain\",\"active\":true},"
+                         "{\"title\":\"Kerala\",\"artist\":\"Bonobo\"}]}"));
+    tick(NULL);
+    assert(dimmed && !offline);
+    assert(!strcmp(music_tap(&data.music, 150, 208, &row), "select") && row == 1);
+    assert(!strcmp(music_tap(&data.music, 206, 60, &row), "back"));
+    render("music-recents");
+    assert(!model_receive("{\"v\":1,\"music\":true,\"rows\":[]}"));
+    assert(model_receive("{\"v\":1,\"now\":1793584980,\"accounts\":[]}"));
+    tick(NULL);
+    assert(!dimmed && !data.music.rev);
+    puts("verified player, cover transfer, browse, display sleep, heartbeat timeout and recovery");
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1) out_dir = argv[1];
@@ -188,5 +246,6 @@ int main(int argc, char **argv)
     tick(NULL);
     assert(strcmp(before, lv_label_get_text(reset_h5)) != 0);
     puts("verified overview long press, page navigation, and live countdown");
+    music_scenarios();
     return 0;
 }

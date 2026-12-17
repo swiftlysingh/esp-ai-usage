@@ -1,6 +1,6 @@
 # USB protocol v1
 
-The helper sends one compact JSON record followed by LF every sixty seconds,
+In usage mode the helper sends one compact JSON record followed by LF every sixty seconds,
 on connection, and after the board's hello. Maximum line size is 2000 bytes
 including LF. The firmware buffer holds 2048 bytes and discards oversized frames
 through the next newline. Up to ten accounts are accepted.
@@ -41,3 +41,30 @@ only for accepted data frames and starts over after reboot. Acknowledgments
 support hardware checks; the helper ignores them. ROM and bootloader text may
 arrive before hello and must be ignored. The helper resends on hello, allowing
 recovery when the board starts while its USB port is already open.
+
+## Music mode
+
+The Mac sends a snapshot on changes, on hello and at least every four seconds.
+Each record fits the existing 2000-byte line limit. The board advances the
+progress ring locally between snapshots.
+
+```json
+{"v":1,"music":true,"screen":true,"rev":12,"view":"player","title":"Kerala","artist":"Bonobo","playing":true,"pos":9,"duration":237,"page":0,"pages":1,"rows":[]}
+{"ack":1,"music":12,"duty":4915}
+{"cmd":"toggle","rev":12,"row":-1}
+```
+
+`screen` is true if any Mac display is awake. The acknowledgment reports the
+current 13-bit backlight duty. The UI applies a new level on its next tick.
+`pos` and `duration` are seconds. `view` can also be `recents`, `favorites`,
+`playlist` or `queue`. The Mac sends a `heading`, optional `status` and up to
+three rows with `title`, `artist`, `active` and a numeric `art` key.
+
+Commands include `toggle`, `prev`, `next`, `browse`, `back`, `select`, `left`,
+`right`, `up` and `down`. The Mac rejects stale revisions before resolving the
+zero-based row against its own list. Video IDs and playback URLs stay on the Mac.
+
+Artwork records begin with `@`, a one-digit slot, an eight-digit hex key and
+a four-digit hex byte offset. The rest is lowercase hex for little-endian
+RGB565 pixels followed by LF. Slot 0 is 128×128. Slots 1 through 3 are 52×52.
+An offset of zero starts a transfer. The board displays only complete images.

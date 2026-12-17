@@ -1,5 +1,9 @@
 #include "ui.h"
 #include "model.h"
+#include "board.h"
+#include "music_ui.h"
+#include "usb_link.h"
+#include <string.h>
 #include <stdio.h>
 #include <time.h>
 #include "esp_lvgl_port.h"
@@ -258,6 +262,28 @@ static void change_page(int direction)
 
 static void input(lv_event_t *event)
 {
+    if (data.music.rev) {
+        if (offline) return;
+        lv_indev_t *indev = lv_indev_active();
+        const char *cmd = NULL;
+        int row = -1;
+        if (lv_event_get_code(event) == LV_EVENT_GESTURE) {
+            switch (lv_indev_get_gesture_dir(indev)) {
+            case LV_DIR_LEFT: cmd = "left"; break;
+            case LV_DIR_RIGHT: cmd = "right"; break;
+            case LV_DIR_TOP: cmd = "up"; break;
+            case LV_DIR_BOTTOM: cmd = "down"; break;
+            default: break;
+            }
+            lv_indev_wait_release(indev);
+        } else if (lv_event_get_code(event) == LV_EVENT_SHORT_CLICKED) {
+            lv_point_t p;
+            lv_indev_get_point(indev, &p);
+            cmd = music_tap(&data.music, p.x, p.y, &row);
+        }
+        if (cmd) usb_music_command(cmd, data.music.rev, row);
+        return;
+    }
     if (lv_event_get_code(event) == LV_EVENT_GESTURE) {
         lv_indev_t *indev = lv_indev_active();
         lv_dir_t direction = lv_indev_get_gesture_dir(indev);
@@ -271,7 +297,37 @@ static void input(lv_event_t *event)
 
 static void tick(lv_timer_t *timer)
 {
+    static music_state_t previous;
+    static unsigned art_revision;
+    static int last_pos;
     model_snapshot(&data);
+    music_state_t *m = &data.music;
+    if (m->rev) {
+        int elapsed = (esp_timer_get_time() - data.received_us) / 1000000;
+        offline = elapsed >= 12;
+        board_dim(offline || !m->screen);
+        if (offline) {
+            m->playing = false;
+            strcpy(m->status, "Mac offline");
+        }
+        int pos = m->pos + (m->playing ? elapsed : 0);
+        if (m->duration && pos > m->duration) pos = m->duration;
+        previous.pos = m->pos;
+        if (memcmp(&previous, m, sizeof(previous)) || art_revision != music_art_revision()) {
+            previous = *m;
+            art_revision = music_art_revision();
+            music_draw(m);
+            last_pos = -1;
+        }
+        if (pos != last_pos) music_progress(pos, m->duration);
+        last_pos = pos;
+        return;
+    }
+    board_dim(!data.received && esp_timer_get_time() >= 12000000);
+    if (previous.rev) {
+        previous.rev = 0;
+        revision = 0;
+    }
     bool new_offline = model_offline(&data);
     bool changed = revision != data.revision || offline != new_offline;
     revision = data.revision;
@@ -298,6 +354,6 @@ void ui_start(void)
     lv_obj_add_event_cb(screen, input, LV_EVENT_LONG_PRESSED, NULL);
     last_page_us = esp_timer_get_time();
     draw();
-    lv_timer_create(tick, 250, NULL);
+    lv_timer_create(tick, 80, NULL);
     lvgl_port_unlock();
 }
