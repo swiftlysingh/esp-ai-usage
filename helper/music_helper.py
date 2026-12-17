@@ -24,6 +24,7 @@ from native_host import HOME, SOCKET
 from usage_helper import ESPRESSIF_VID, open_serial, PortError
 
 APP = Path.home() / "Applications/Helium Apps.localized/YouTube Music.app"
+COVER = 176  # MUSIC_COVER in firmware/main/music.h
 LOG = logging.getLogger("music")
 
 
@@ -237,7 +238,7 @@ class Remote:
             if self.sent.get(slot) == key:
                 continue
             try:
-                raw = await asyncio.to_thread(artwork, url, 52 if slot else 128)
+                raw = await asyncio.to_thread(artwork, url, 52 if slot else COVER)
             except (ValueError, OSError, http.client.HTTPException, Image.DecompressionBombError):
                 continue
             for offset in range(0, len(raw), 896):

@@ -38,6 +38,7 @@ static int hex(char c)
 }
 
 // @<slot><8 hex digits of image ID><4 hex digits of byte offset><RGB565 hex>
+_Static_assert(MUSIC_COVER * MUSIC_COVER * 2 <= 0x10000, "cover offsets must fit in 4 hex digits");
 bool music_chunk(const char *line)
 {
     static uint8_t *buf;
@@ -57,9 +58,9 @@ bool music_chunk(const char *line)
         key = id;
         slot = line[1] - '0';
         used = 0;
-        if (!buf) buf = pixels(128 * 128 * 2);
+        if (!buf) buf = pixels(MUSIC_COVER * MUSIC_COVER * 2);
     }
-    unsigned width = slot ? 52 : 128;
+    unsigned width = slot ? 52 : MUSIC_COVER;
     size_t size = 2 * width * width;
     if (!buf || !id || key != id || slot != line[1] - '0' || used != offset ||
         used + (n - 14) / 2 > size) return false;

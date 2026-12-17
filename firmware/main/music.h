@@ -1,6 +1,9 @@
 #pragma once
 #include "lvgl.h"
 
+/* Player cover edge in pixels. helper/music_helper.py sends covers at this size. */
+#define MUSIC_COVER 176
+
 typedef struct {
     char title[81], artist[65];
     bool active;

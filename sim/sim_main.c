@@ -145,28 +145,32 @@ static void music_scenarios(void)
     tick(NULL);
     assert(!dimmed && data.music.rev == 12);
     int row = -1;
+    // No buttons on the player: every tap plays or pauses.
     assert(!strcmp(music_tap(&data.music, 206, 290, &row), "toggle"));
-    assert(!strcmp(music_tap(&data.music, 112, 290, &row), "prev"));
-    assert(!strcmp(music_tap(&data.music, 300, 290, &row), "next"));
-    assert(!strcmp(music_tap(&data.music, 206, 100, &row), "browse"));
-    assert(!music_tap(&data.music, 206, 200, &row));
+    assert(!strcmp(music_tap(&data.music, 206, 144, &row), "toggle"));
+    assert(!strcmp(music_tap(&data.music, 60, 206, &row), "toggle"));
     render("music-player");
     assert(!music_chunk("@00000002a0100ffff"));
     assert(!music_chunk("@00000002a0000oops"));
     // The same RGB565 transfer used by the helper, with synthetic test pixels.
-    for (int y = 0; y < 128; ++y) {
-        char line[540];
-        snprintf(line, sizeof(line), "@00000002a%04x", y * 256);
-        for (int x = 0; x < 128; ++x) {
-            uint16_t pixel = (y / 5 << 11) | (x / 2 << 5) | 20;
+    for (int y = 0; y < MUSIC_COVER; ++y) {
+        char line[16 + MUSIC_COVER * 4];
+        snprintf(line, sizeof(line), "@00000002a%04x", y * MUSIC_COVER * 2);
+        for (int x = 0; x < MUSIC_COVER; ++x) {
+            uint16_t pixel = (y * 31 / MUSIC_COVER << 11) | (x * 63 / MUSIC_COVER << 5) | 20;
             snprintf(line + 14 + x * 4, 5, "%02x%02x", pixel & 255, pixel >> 8);
         }
         assert(music_chunk(line));
-        if (y < 127) assert(!music_art(42));
+        if (y < MUSIC_COVER - 1) assert(!music_art(42));
     }
-    assert(music_art(42) && music_art(42)->data_size == 32768);
+    assert(music_art(42) && music_art(42)->data_size == MUSIC_COVER * MUSIC_COVER * 2);
     tick(NULL);
     render("music-cover");
+    assert(model_receive("{\"v\":1,\"music\":true,\"view\":\"player\",\"screen\":true,\"playing\":false,"
+                         "\"title\":\"Midnight City\",\"artist\":\"M83\",\"rev\":12,\"pos\":88,\"duration\":243,"
+                         "\"page\":0,\"pages\":1,\"rows\":[],\"art\":42}"));
+    tick(NULL);
+    render("music-paused");
     sim_now_us += 13000000;
     tick(NULL);
     assert(dimmed && offline);

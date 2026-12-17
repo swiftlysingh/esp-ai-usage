@@ -12,13 +12,11 @@
 #define C 206 /* screen centre */
 
 /* Shared by drawing and hit testing so taps always match what's on screen. */
-#define ART_Y 100
-#define ART 128
-#define CTRL_Y 290
-#define PREV_X 112
-#define NEXT_X 300
-#define SIDE_D 60
-#define PLAY_D 80
+#define ART_Y 144
+#define ART MUSIC_COVER
+#define ART_R 28
+#define TITLE_Y 262
+#define TIME_Y 334
 #define HEAD_Y 60
 #define ROW_Y 135
 #define ROW_STEP 73
@@ -175,13 +173,6 @@ void music_progress(int pos, int duration)
     if (strcmp(str, lv_label_get_text(time_label))) lv_label_set_text(time_label, str);
 }
 
-static void button(lv_obj_t *parent, int cx, int d, const char *symbol, const lv_font_t *font,
-                        uint32_t bg, lv_opa_t opa, uint32_t fg, int nudge)
-{
-    lv_obj_t *b = circle(parent, cx, CTRL_Y, d, bg, opa);
-    text(b, symbol, nudge, d / 2, d, 1, font, fg, LV_TEXT_ALIGN_CENTER);
-}
-
 static void player(lv_obj_t *scr, const music_state_t *m)
 {
     lv_obj_t *track = arc(scr, C, C, 198, 6);
@@ -197,26 +188,27 @@ static void player(lv_obj_t *scr, const music_state_t *m)
     lv_obj_set_style_arc_color(ring, lv_color_hex(CORAL), LV_PART_INDICATOR);
     keep(&ring_arc, ring);
 
-    lv_obj_t *glow = box(scr, C - ART / 2, ART_Y - ART / 2, ART, ART, 24, 0x000000, LV_OPA_COVER);
+    lv_obj_t *glow = box(scr, C - ART / 2, ART_Y - ART / 2, ART, ART, ART_R, 0x000000, LV_OPA_COVER);
     lv_obj_set_style_shadow_width(glow, 64, 0);
     lv_obj_set_style_shadow_spread(glow, 2, 0);
     lv_obj_set_style_shadow_color(glow, lv_color_hex(CORAL), 0);
     lv_obj_set_style_shadow_opa(glow, LV_OPA_40, 0);
-    cover(scr, m->art, C, ART_Y, ART, 24);
+    cover(scr, m->art, C, ART_Y, ART, ART_R);
+    /* No buttons: a tap anywhere plays or pauses, so a paused cover says so itself. */
+    if (m->title[0] && !m->playing) {
+        box(scr, C - ART / 2, ART_Y - ART / 2, ART, ART, ART_R, 0x000000, LV_OPA_50);
+        lv_obj_t *badge = circle(scr, C, ART_Y, 64, FG, LV_OPA_90);
+        text(badge, LV_SYMBOL_PLAY, 3, 32, 64, 1, &lv_font_montserrat_28, INK, LV_TEXT_ALIGN_CENTER);
+    }
 
-    bold(scr, m->title[0] ? m->title : "Nothing playing", 56, 200, 300, &lv_font_montserrat_28, FG);
-    text(scr, m->title[0] ? m->artist : "Play a song on Mac", 66, 233, 280, 1, &lv_font_montserrat_16, MUTED,
-         LV_TEXT_ALIGN_CENTER);
-
-    button(scr, PREV_X, SIDE_D, LV_SYMBOL_PREV, &lv_font_montserrat_20, FG, LV_OPA_10, FG, 0);
-    button(scr, C, PLAY_D, m->playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, &lv_font_montserrat_28, FG,
-           LV_OPA_COVER, INK, m->playing ? 0 : 3);
-    button(scr, NEXT_X, SIDE_D, LV_SYMBOL_NEXT, &lv_font_montserrat_20, FG, LV_OPA_10, FG, 0);
+    bold(scr, m->title[0] ? m->title : "Nothing playing", 56, TITLE_Y, 300, &lv_font_montserrat_28, FG);
+    text(scr, m->title[0] ? m->artist : "Play a song on Mac", 66, TITLE_Y + 33, 280, 1, &lv_font_montserrat_16,
+         MUTED, LV_TEXT_ALIGN_CENTER);
 
     if (m->status[0]) {
-        text(scr, m->status, 86, FOOT_Y, 240, 1, &lv_font_montserrat_14, MUTED, LV_TEXT_ALIGN_CENTER);
+        text(scr, m->status, 86, TIME_Y, 240, 1, &lv_font_montserrat_14, MUTED, LV_TEXT_ALIGN_CENTER);
     } else {
-        keep(&time_label, text(scr, "", 106, FOOT_Y, 200, 1, &lv_font_montserrat_16, MUTED, LV_TEXT_ALIGN_CENTER));
+        keep(&time_label, text(scr, "", 106, TIME_Y, 200, 1, &lv_font_montserrat_16, MUTED, LV_TEXT_ALIGN_CENTER));
     }
     music_progress(m->pos, m->duration);
 }
@@ -331,19 +323,9 @@ void music_draw(const music_state_t *m)
     else browser(scr, m);
 }
 
-static bool near(int x, int y, int cx, int cy, int r) { return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r; }
-
 const char *music_tap(const music_state_t *m, int x, int y, int *row)
 {
-    if (is_player(m)) {
-        const int pad = 12;
-        if (x >= C - ART / 2 - pad && x <= C + ART / 2 + pad && y >= ART_Y - ART / 2 - pad && y <= ART_Y + ART / 2 + pad)
-            return "browse";
-        if (near(x, y, C, CTRL_Y, PLAY_D / 2 + pad)) return "toggle";
-        if (near(x, y, PREV_X, CTRL_Y, SIDE_D / 2 + pad)) return "prev";
-        if (near(x, y, NEXT_X, CTRL_Y, SIDE_D / 2 + pad)) return "next";
-        return NULL;
-    }
+    if (is_player(m)) return "toggle"; /* swipes skip and browse */
     if (y < row_y(0) - ROW_H / 2) return y >= HEAD_Y - 40 && x >= C - 140 && x <= C + 140 ? "back" : NULL;
     int n = visible_rows(m);
     for (int i = 0; i < n; ++i) {

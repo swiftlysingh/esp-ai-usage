@@ -148,7 +148,7 @@ class Dial:
         state = dict(v=1, music=True, screen=screen, rev=self.rev, view=self.view,
                      playing=self.playing, pos=self.pos, duration=self.duration,
                      title=label(current["title"], 80) if current else "YouTube Music",
-                     artist=label(current["artist"], 64) if current else "Tap the record to browse",
+                     artist=label(current["artist"], 64) if current else "Swipe down for Recents",
                      art=picture(current, 0) if self.view == "player" else 0,
                      status=label(notice or self.status, 47), heading=label(heading, 47),
                      page=self.page, pages=pages,

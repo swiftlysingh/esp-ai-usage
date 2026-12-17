@@ -22,8 +22,8 @@ sign-in session and a local list of the last 20 songs played since setup.
    start Recents. To save a playlist, open it in the app and click **Pin to dial**.
    This saves up to 200 loaded tracks. Unpin and pin again to refresh the list.
 
-Tap the center button to play or pause. Swipe left for next or right for previous.
-Tap the cover or swipe down for Recents. Swipe up for the live queue when available.
+Tap anywhere on the player to play or pause. Swipe left for next or right for
+previous. Swipe down for Recents, or up for the live queue when available.
 In a list, swipe sideways to change lists, swipe vertically to page through tracks,
 tap a row to open it and tap the heading to go back.
 
