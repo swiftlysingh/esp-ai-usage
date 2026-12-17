@@ -1,16 +1,17 @@
 // This runs in the isolated content-script world, using the app's own controls.
 const musicPlayer = (() => {
-  // YouTube Music declares minimal-ui. Some hosts use standalone instead.
-  // Leave regular tabs alone, including their pending playback state.
-  if (!matchMedia("(display-mode: minimal-ui), (display-mode: standalone)").matches) return null;
+  // The app window reports minimal-ui (YouTube Music's manifest), standalone, or
+  // fullscreen when full screen. Leave regular tabs alone, including pending playback.
+  if (matchMedia("(display-mode: browser)").matches) return null;
 
   const videoID = /^[a-zA-Z0-9_-]{11}$/;
   const listID = /^[a-zA-Z0-9_-]{2,100}$/;
   const bar = () => document.querySelector("ytmusic-player-bar");
   const video = () => document.querySelector("#movie_player video, ytmusic-player video");
   const text = (root, selector) => root?.querySelector(selector)?.textContent.trim() || "";
+  // Songs with a video version keep a hidden copy in #counterpart-renderer. Skip it.
   const rows = () => Array.from(document.querySelectorAll(
-    "ytmusic-player-queue ytmusic-player-queue-item")).slice(0, 200);
+    "ytmusic-player-queue ytmusic-player-queue-item")).filter(el => !el.closest("#counterpart-renderer")).slice(0, 200);
   const url = () => new URL(location.href);
   const pending = "music-dial-play";
   let blocked = false;
@@ -111,7 +112,10 @@ const musicPlayer = (() => {
       if (!item || (id ? id !== item.id : title !== item.title || artist !== item.artist))
         return "Queue changed";
       if (row.hasAttribute("selected")) return play();
-      (row.querySelector("ytmusic-play-button-renderer, .left-items") || row).click();
+      // The app ignores clicks on the row or the button host, only this inner node plays.
+      const button = row.querySelector("ytmusic-play-button-renderer .content-wrapper");
+      if (!button) return "Track unavailable";
+      button.click();
       return "";
     }
     if (!videoID.test(id) || (list && !listID.test(list))) return "Invalid selection";
