@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Music Dial",
+  "version": "1.0.2",
+  "description": "Control the YouTube Music web app from a round USB display.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApI4VxwFtEzAlCKcFOc5ymGvZPvMN802knLOFdaENYpOZu1Rcimg+xkIu0KOf/ezuKR7ugkBxoUT2BsOgLlw2EqcmtblzFUMJTSleGGKYHp07lo9pg2hBbh40hZMBiz3H835HHhWV1fTUWYLMltjMMvTYAsAu/8cugAdhIJ7nCl/pFSwJ8T9A62a5V5jm7uzELuB31VnW8Rn+auFGsxDYkYQCasBPcd7Dk5zTPj6etwA2tJAzBcqHqnaz6xN2dRsnNRbP+G3DbE8U5sPBdkax4q/smD7aKtQsJZGDb3+7QCpW1PKCxD07RJ+HPgeaqxmIAavYK5253wxo9/DeBc7JTQIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "player.js",
+        "dial.js"
+      ]
+    }
+  ]
+}

@@ -52,6 +52,48 @@ static bool copy_string(char *out, size_t size, const cJSON *item)
     return true;
 }
 
+static bool music_parse(const cJSON *root, music_state_t *m)
+{
+    const cJSON *rows = cJSON_GetObjectItemCaseSensitive(root, "rows");
+    const cJSON *rev = cJSON_GetObjectItemCaseSensitive(root, "rev");
+    const cJSON *screen = cJSON_GetObjectItemCaseSensitive(root, "screen");
+    const cJSON *playing = cJSON_GetObjectItemCaseSensitive(root, "playing");
+    if (!cJSON_IsBool(screen) || !cJSON_IsBool(playing) || !number(rev, 1, UINT32_MAX) ||
+        !cJSON_IsArray(rows) || cJSON_GetArraySize(rows) > 3 ||
+        !copy_string(m->view, sizeof(m->view), cJSON_GetObjectItemCaseSensitive(root, "view")) ||
+        !copy_string(m->title, sizeof(m->title), cJSON_GetObjectItemCaseSensitive(root, "title"))) return false;
+    if (strcmp(m->view, "player") && strcmp(m->view, "recents") && strcmp(m->view, "favorites") &&
+        strcmp(m->view, "playlist") && strcmp(m->view, "queue")) return false;
+    m->playing = cJSON_IsTrue(playing);
+    m->screen = cJSON_IsTrue(screen);
+    m->rev = rev->valuedouble;
+    const cJSON *pos = cJSON_GetObjectItemCaseSensitive(root, "pos");
+    const cJSON *duration = cJSON_GetObjectItemCaseSensitive(root, "duration");
+    const cJSON *page = cJSON_GetObjectItemCaseSensitive(root, "page");
+    const cJSON *pages = cJSON_GetObjectItemCaseSensitive(root, "pages");
+    if (!number(pos, 0, 864000) || !number(duration, 0, 864000) ||
+        !number(pages, 1, 10000) || !number(page, 0, pages->valueint - 1)) return false;
+    m->pos = pos->valueint;
+    m->duration = duration->valueint;
+    m->page = page->valueint;
+    m->pages = pages->valueint;
+    copy_string(m->artist, sizeof(m->artist), cJSON_GetObjectItemCaseSensitive(root, "artist"));
+    copy_string(m->status, sizeof(m->status), cJSON_GetObjectItemCaseSensitive(root, "status"));
+    copy_string(m->heading, sizeof(m->heading), cJSON_GetObjectItemCaseSensitive(root, "heading"));
+    const cJSON *art = cJSON_GetObjectItemCaseSensitive(root, "art");
+    if (number(art, 0, UINT32_MAX)) m->art = art->valuedouble;
+    const cJSON *row;
+    cJSON_ArrayForEach(row, rows) {
+        music_row_t *r = &m->rows[m->count++];
+        if (!copy_string(r->title, sizeof(r->title), cJSON_GetObjectItemCaseSensitive(row, "title"))) return false;
+        copy_string(r->artist, sizeof(r->artist), cJSON_GetObjectItemCaseSensitive(row, "artist"));
+        r->active = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(row, "active"));
+        art = cJSON_GetObjectItemCaseSensitive(row, "art");
+        if (number(art, 0, UINT32_MAX)) r->art = art->valuedouble;
+    }
+    return true;
+}
+
 bool model_receive(const char *line)
 {
     // Bound cJSON's recursive parser to this small protocol's stack budget.
@@ -81,6 +123,10 @@ bool model_receive(const char *line)
     bool valid = cJSON_IsObject(root) && number(version, 1, 1) &&
                  number(now, 1, 4102444800LL) && cJSON_IsArray(accounts) &&
                  cJSON_GetArraySize(accounts) <= MAX_ACCOUNTS;
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "music"))) {
+        valid = number(version, 1, 1) && music_parse(root, &next.music);
+        if (valid) goto accept;
+    }
     if (!valid) goto done;
     if (tz) {
         if (!number(tz, -86400, 86400) || trunc(tz->valuedouble) != tz->valuedouble) { valid = false; goto done; }
@@ -111,6 +157,7 @@ bool model_receive(const char *line)
         next.count++;
     }
     next.now = (int64_t)now->valuedouble;
+accept:
     next.received = true;
     next.received_us = esp_timer_get_time();
     xSemaphoreTake(mutex, portMAX_DELAY);

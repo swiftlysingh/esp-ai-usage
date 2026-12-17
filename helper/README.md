@@ -1,5 +1,12 @@
 # Mac helper
 
+For the dedicated YouTube Music remote, follow the [music setup](../README.md#youtube-music).
+It uses the same USB port and login item. Music mode skips CLIProxyAPI and the
+Keychain. Helium starts a native messaging host that passes messages to the
+helper through a private Unix socket. Only the Music Dial extension is registered.
+
+## Usage mode
+
 A small Python program that reads Claude and Codex usage from CLIProxyAPI on this Mac and sends one JSON line over USB to the round screen.
 
 The board never sees a token or the management key. The key stays in the macOS Keychain (`service` `esp-ai-usage-cliproxy`, `account` `management`).

@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#define NORMAL_DUTY 4915
 #define LCD_SIZE 412
 #define BUFFER_PIXELS (LCD_SIZE * 20)
 
@@ -109,8 +110,25 @@ lv_display_t *board_init(void)
     ESP_ERROR_CHECK(ledc_timer_config(&timer));
     const ledc_channel_config_t backlight = {
         .gpio_num = 5, .speed_mode = LEDC_LOW_SPEED_MODE, .channel = LEDC_CHANNEL_0,
-        .timer_sel = LEDC_TIMER_0, .duty = 4915,
+        .timer_sel = LEDC_TIMER_0, .duty = NORMAL_DUTY,
     };
     ESP_ERROR_CHECK(ledc_channel_config(&backlight));
     return display;
+}
+
+unsigned board_duty(void)
+{
+    return ledc_get_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
+void board_dim(bool dim)
+{
+    static bool dimmed;
+    if (dim == dimmed) return;
+    // Keep a faint glow at 1% PWM. Restore the original 60% on display wake.
+    // Only the LVGL task writes this channel. The combined API requires the fade service.
+    if (ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, dim ? 82 : NORMAL_DUTY) == ESP_OK &&
+        ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0) == ESP_OK) {
+        dimmed = dim;
+    }
 }
