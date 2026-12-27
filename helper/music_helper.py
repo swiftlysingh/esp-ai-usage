@@ -18,12 +18,14 @@ import http.client
 from PIL import Image, ImageOps
 import serial
 from serial.tools.list_ports import comports
+import usb1
 
 from music import Dial
 from native_host import HOME, SOCKET
 from usage_helper import ESPRESSIF_VID, open_serial, PortError
 
 APP = Path.home() / "Applications/Helium Apps.localized/YouTube Music.app"
+USB_ID = (ESPRESSIF_VID, 0x1001)
 COVER = 176  # MUSIC_COVER in firmware/main/music.h
 LOG = logging.getLogger("music")
 
@@ -89,6 +91,9 @@ class Remote:
         self.retry_art = True
         self.last_frame = None
         self.last_duty = None
+        self.usb_serial = None
+        self.display_id = dial.cache.with_name("display.serial")
+        self.write_timeouts = 0
 
     def launch(self, *, ensure_running=False):
         now = time.monotonic()
@@ -161,10 +166,31 @@ class Remote:
         self.wanted, self.sent = {}, {}
         self.next_open = time.monotonic() + 3
 
+    def recover_usb(self):
+        # After a Mac restart the serial port can reopen with its writes still
+        # stuck. Re-enumerate only a display that has acknowledged music mode.
+        try:
+            if not self.usb_serial or self.display_id.read_text() != self.usb_serial:
+                return
+            with usb1.USBContext() as context:
+                handle = context.openByVendorIDAndProductID(*USB_ID)
+                if handle and handle.getSerialNumber() == self.usb_serial:
+                    LOG.warning("Three write timeouts, reconnecting the display over USB")
+                    handle.resetDevice()
+        except (OSError, usb1.USBError) as exc:
+            LOG.warning("Could not reconnect the display over USB: %s", exc)
+
     def write(self, data):
         try:
             if self.usb.write(data) == len(data):
                 return True
+        except serial.SerialTimeoutException:
+            self.close_usb()
+            self.write_timeouts += 1
+            # Try once per stall, even if ordinary port retries keep timing out.
+            if self.write_timeouts == 3:
+                self.recover_usb()
+            return False
         except (OSError, serial.SerialException):
             pass
         self.close_usb()
@@ -199,9 +225,16 @@ class Remote:
                 if command:
                     self.send(command)
                 self.refresh()
-            elif "music" in msg and msg.get("duty") != self.last_duty:
-                self.last_duty = msg.get("duty")
-                LOG.info("Display acknowledged music mode, backlight duty %s", self.last_duty)
+            elif msg.get("ack") == 1 and "music" in msg:
+                self.write_timeouts = 0
+                if self.last_duty is None and self.usb_serial:
+                    try:
+                        self.display_id.write_text(self.usb_serial)
+                    except OSError as exc:
+                        LOG.warning("Could not save display serial number: %s", exc)
+                if msg.get("duty") != self.last_duty:
+                    self.last_duty = msg.get("duty")
+                    LOG.info("Display acknowledged music mode, backlight duty %s", self.last_duty)
             elif "error" in msg:
                 LOG.warning("Display rejected a frame")
                 if msg["error"] == "invalid_art" and self.retry_art:
@@ -260,11 +293,14 @@ class Remote:
                     self.launch(ensure_running=True)
                 if self.usb is None and time.monotonic() >= self.next_open:
                     self.next_open = time.monotonic() + 3
-                    devices = [p.device for p in comports() if (p.vid, p.pid) == (ESPRESSIF_VID, 0x1001)]
-                    path = devices[0] if len(devices) == 1 else None
-                    if path:
+                    devices = [p for p in comports() if (p.vid, p.pid) == USB_ID]
+                    if len(devices) == 1:
+                        port = devices[0]
+                        if self.usb_serial != port.serial_number:
+                            self.usb_serial = port.serial_number
+                            self.write_timeouts = 0
                         try:
-                            self.usb = open_serial(path)
+                            self.usb = open_serial(port.device)
                             self.buffer.clear()
                             asyncio.get_running_loop().add_reader(self.usb.fileno(), self.read)
                             if self.write(b"\n"):

@@ -32,6 +32,11 @@ display is awake. It also opens the app on a playback request. If Helium blocks
 autoplay, press Play in the app. Browsing saved songs works with the app closed
 as long as the Mac is awake.
 
+If USB writes stall after a Mac restart, the helper retries twice, then asks
+macOS to reconnect the display once. It checks the serial number saved when
+the display last confirmed music mode. This recovery needs libusb, available
+with `brew install libusb`.
+
 The backlight drops from 60% to 1% when all Mac displays sleep or the ESP misses
 12 seconds of updates. It returns to 60% on the next awake signal. The Mac can
 sleep normally. These settings do not keep it awake.
@@ -118,7 +123,8 @@ python -m esptool --chip esp32s3 --port /dev/cu.usbmodem1101 write_flash 0 backu
 ## Verify
 
 For music, run the following commands with a Python environment that has
-`pyserial` and `Pillow`. The music installer creates one under Application Support.
+`pyserial`, `Pillow` and `libusb1`. The music installer creates one under
+Application Support.
 
 ```sh
 make -C sim run

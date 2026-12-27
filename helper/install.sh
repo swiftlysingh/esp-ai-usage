@@ -28,7 +28,7 @@ if [[ "${1:-}" == "--music" ]]; then
     ROOT="$MUSIC"
     SCRIPT=music_helper.py
     python3 -m venv "$ROOT/.venv"
-    "$ROOT/.venv/bin/python" -m pip install --quiet --disable-pip-version-check Pillow
+    "$ROOT/.venv/bin/python" -m pip install --quiet --disable-pip-version-check Pillow libusb1
     python3 - "$ROOT" "$HOST" <<'PY'
 import base64, hashlib, json, pathlib, shlex, sys
 root, host = map(pathlib.Path, sys.argv[1:])
@@ -71,8 +71,10 @@ for key, value in repl.items():
 pathlib.Path(dest).write_text(text)
 PY
 
-# Restart if it was already loaded, so code changes take effect.
-launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+# Bootstrap can fail while the old agent is still exiting. Older versions
+# of launchctl don't support --wait.
+launchctl bootout --wait "$DOMAIN/$LABEL" 2>/dev/null ||
+    launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 launchctl bootstrap "$DOMAIN" "$DEST"
 echo "Installed and started $LABEL (runs at every login)"
 echo "Log: $HOME/Library/Logs/esp-ai-usage-helper.log"
